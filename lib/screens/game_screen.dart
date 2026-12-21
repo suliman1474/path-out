@@ -1,0 +1,551 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../game/economy.dart';
+import '../game/levels.dart';
+import '../game/models.dart';
+import '../services/ad_service.dart';
+import '../services/progress_store.dart';
+import '../services/sound_service.dart';
+import '../ui/app_theme.dart';
+import '../widgets/game_chrome.dart';
+import '../widgets/puzzle_board.dart';
+
+class GameScreen extends StatefulWidget {
+  const GameScreen({
+    super.key,
+    required this.levelIndex,
+    this.daily = false,
+  });
+
+  final int levelIndex;
+  final bool daily;
+
+  @override
+  State<GameScreen> createState() => _GameScreenState();
+}
+
+class _GameScreenState extends State<GameScreen> {
+  final _store = ProgressStore();
+  final _boardKey = GlobalKey<PuzzleBoardState>();
+
+  late int _levelIndex;
+  late BoardState _board;
+  int _hearts = 3;
+  int _hints = Economy.dailyFreeHints;
+  int _lives = Economy.maxLives;
+  int? _hintId;
+  bool _busy = false;
+  bool _won = false;
+  bool _lost = false;
+  bool _lifeSpent = false;
+  bool _showHelp = false;
+  bool _noLives = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _levelIndex = widget.levelIndex;
+    _board = BoardState(_level());
+    _boot();
+  }
+
+  Level _level() {
+    if (widget.daily) return LevelCatalog.daily(DateTime.now());
+    return LevelCatalog.byIndex(_levelIndex);
+  }
+
+  Future<void> _boot() async {
+    final hints = await _store.hintsLeft();
+    final seen = await _store.seenHelp();
+    final lives = await _store.lives();
+    if (!mounted) return;
+    setState(() {
+      _hints = hints;
+      _lives = lives.lives;
+      _noLives = lives.isEmpty;
+      _showHelp = !seen && !widget.daily && _levelIndex == 0;
+    });
+  }
+
+  Future<void> _tap(int id) async {
+    if (_busy || _won || _lost || _showHelp || _noLives) return;
+    final arrow = _board.level.arrows.firstWhere((item) => item.id == id);
+    if (!_board.remaining.contains(id)) return;
+    setState(() => _busy = true);
+    if (_board.canExit(arrow)) {
+      HapticFeedback.selectionClick();
+      SoundService.instance.exit();
+      await _boardKey.currentState?.playExit(id);
+      _board.remaining.remove(id);
+      _hintId = null;
+      if (_board.cleared) {
+        await _onWin();
+      }
+    } else {
+      SoundService.instance.block();
+      await _boardKey.currentState?.playBlocked(id);
+      _hearts -= 1;
+      if (_hearts <= 0) {
+        _lost = true;
+        SoundService.instance.fail();
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _onWin() async {
+    SoundService.instance.win();
+    if (widget.daily) {
+      await _store.completeDaily();
+    } else {
+      await _store.unlockThrough(_levelIndex + 1);
+      await _store.saveStars(_levelIndex, Economy.starsForHearts(_hearts));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 280));
+    if (!widget.daily) {
+      await AdService.instance.showInterstitialIfNeeded(_levelIndex);
+    }
+    _won = true;
+  }
+
+  Future<void> _useHint() async {
+    if (_busy || _won || _lost || _showHelp || _noLives) return;
+    if (_hints <= 0) {
+      final earned = await AdService.instance.showRewarded();
+      if (!earned) return;
+    } else {
+      _hints = await _store.consumeHint();
+    }
+    final free = _board.firstFreeArrow();
+    if (free == null) return;
+    SoundService.instance.hint();
+    setState(() => _hintId = free.id);
+  }
+
+  Future<void> _watchForHeart() async {
+    final earned = await AdService.instance.showRewarded();
+    if (!earned || !mounted) return;
+    setState(() {
+      _hearts = 1;
+      _lost = false;
+    });
+  }
+
+  Future<void> _watchForLife() async {
+    final earned = await AdService.instance.showRewarded();
+    if (!earned || !mounted) return;
+    final lives = await _store.grantLife();
+    if (!mounted) return;
+    setState(() {
+      _lives = lives.lives;
+      _noLives = lives.isEmpty;
+    });
+  }
+
+  Future<void> _spendLifeIfNeeded() async {
+    if (_lifeSpent || !_lost) return;
+    final lives = await _store.spendLife();
+    _lifeSpent = true;
+    _lives = lives.lives;
+    _noLives = lives.isEmpty;
+  }
+
+  Future<void> _restart() async {
+    if (_busy) return;
+    await _spendLifeIfNeeded();
+    if (!mounted) return;
+    if (_noLives) {
+      setState(() {
+        _lost = false;
+      });
+      return;
+    }
+    setState(() {
+      _board = BoardState(_level());
+      _hearts = 3;
+      _hintId = null;
+      _won = false;
+      _lost = false;
+      _lifeSpent = false;
+      _busy = false;
+    });
+  }
+
+  Future<void> _leave() async {
+    await _spendLifeIfNeeded();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _next() async {
+    if (widget.daily || _levelIndex >= LevelCatalog.count - 1) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final lives = await _store.lives();
+    if (!mounted) return;
+    if (lives.isEmpty) {
+      setState(() {
+        _won = false;
+        _noLives = true;
+        _lives = 0;
+      });
+      return;
+    }
+    setState(() {
+      _levelIndex += 1;
+      _board = BoardState(_level());
+      _hearts = 3;
+      _hintId = null;
+      _won = false;
+      _lost = false;
+      _lifeSpent = false;
+      _busy = false;
+      _lives = lives.lives;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.daily ? 'Daily board' : 'Level ${_levelIndex + 1}';
+    final chapter = widget.daily ? 'Today only' : LevelCatalog.chapterName(_levelIndex);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _leave();
+      },
+      child: Scaffold(
+        body: GameBackdrop(
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          _RoundIconButton(
+                            icon: Icons.arrow_back_rounded,
+                            onTap: _leave,
+                          ),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                Text(title, style: gameTitle(size: 28)),
+                                Text(
+                                  '$chapter  ·  ${_board.remaining.length} left',
+                                  style: const TextStyle(
+                                    color: AppColors.muted,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Row(
+                            children: List.generate(3, (index) {
+                              final alive = index < _hearts;
+                              return Padding(
+                                padding: const EdgeInsets.only(left: 2),
+                                child: AnimatedScale(
+                                  scale: alive ? 1 : 0.82,
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutBack,
+                                  child: Icon(
+                                    alive ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                    color: alive ? AppColors.heart : AppColors.line,
+                                    size: 26,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Expanded(
+                        child: PuzzleBoard(
+                          key: _boardKey,
+                          board: _board,
+                          hintId: _hintId,
+                          onTapArrow: _tap,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GameButton(
+                              label: _hints > 0 ? 'Hint  $_hints' : 'Hint ad',
+                              icon: Icons.lightbulb_rounded,
+                              color: AppColors.gold,
+                              shadow: AppColors.goldDark,
+                              foreground: AppColors.ink,
+                              onTap: _useHint,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: GameButton(
+                              label: 'Restart',
+                              icon: Icons.refresh_rounded,
+                              color: AppColors.teal,
+                              shadow: AppColors.tealDark,
+                              onTap: _restart,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (_showHelp)
+                  _GameMessage(
+                    ribbon: 'How to play',
+                    ribbonColor: AppColors.teal,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _HelpStep(
+                          icon: Icons.touch_app_rounded,
+                          text: 'Tap an arrow to send it off the board.',
+                        ),
+                        const _HelpStep(
+                          icon: Icons.north_east_rounded,
+                          text: 'It only leaves when the path ahead is clear.',
+                        ),
+                        const _HelpStep(
+                          icon: Icons.favorite_rounded,
+                          text: 'A blocked tap costs one heart. Losing the board costs a life.',
+                        ),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: 'Got it',
+                          onTap: () async {
+                            await _store.markHelpSeen();
+                            if (mounted) setState(() => _showHelp = false);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_won)
+                  _GameMessage(
+                    ribbon: widget.daily ? 'Daily clear' : 'Level clear',
+                    ribbonColor: AppColors.gold,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(3, (index) {
+                            final lit = index < _hearts;
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: Icon(
+                                Icons.star_rounded,
+                                size: index == 1 ? 52 : 42,
+                                color: lit ? AppColors.gold : AppColors.line,
+                              ),
+                            );
+                          }),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _hearts == 3 ? 'Clean run' : 'Board cleared',
+                          style: gameTitle(size: 26),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          widget.daily
+                              ? 'Come back tomorrow for a new board.'
+                              : _levelIndex % 10 == 9
+                                  ? '${LevelCatalog.chapterName(_levelIndex)} complete.'
+                                  : 'Every arrow found a way out.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: widget.daily || _levelIndex >= LevelCatalog.count - 1
+                              ? 'Back to levels'
+                              : 'Next level',
+                          onTap: _next,
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_lost)
+                  _GameMessage(
+                    ribbon: 'Out of hearts',
+                    ribbonColor: AppColors.coral,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.heart_broken_rounded, color: AppColors.heart, size: 54),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Watch a short ad for one more heart, or give up this life. Lives left: $_lives.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35),
+                        ),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: 'Watch ad',
+                          icon: Icons.favorite_rounded,
+                          color: AppColors.coral,
+                          shadow: const Color(0xFFB43C30),
+                          onTap: _watchForHeart,
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _restart,
+                          child: const Text(
+                            'Give up life',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_noLives && !_lost)
+                  _GameMessage(
+                    ribbon: 'No lives left',
+                    ribbonColor: AppColors.coral,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'A life comes back every 10 minutes. Watch an ad to play now.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
+                        ),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: 'Watch ad',
+                          icon: Icons.favorite_rounded,
+                          color: AppColors.coral,
+                          shadow: const Color(0xFFB43C30),
+                          onTap: _watchForLife,
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text(
+                            'Back home',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundIconButton extends StatelessWidget {
+  const _RoundIconButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          shape: BoxShape.circle,
+          boxShadow: const [
+            BoxShadow(color: Color(0xFFD9C4A4), offset: Offset(0, 3)),
+          ],
+        ),
+        child: Icon(icon, color: AppColors.ink),
+      ),
+    );
+  }
+}
+
+class _HelpStep extends StatelessWidget {
+  const _HelpStep({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.teal.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: AppColors.tealDark, size: 22),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontWeight: FontWeight.w800, height: 1.25)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GameMessage extends StatelessWidget {
+  const _GameMessage({
+    required this.ribbon,
+    required this.child,
+    required this.ribbonColor,
+  });
+
+  final String ribbon;
+  final Widget child;
+  final Color ribbonColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.elasticOut,
+      builder: (context, value, _) {
+        final fade = value.clamp(0.0, 1.0);
+        return ColoredBox(
+          color: Colors.black.withValues(alpha: 0.42 * fade),
+          child: Center(
+            child: Opacity(
+              opacity: fade,
+              child: Transform.scale(
+                scale: 0.72 + (0.28 * value),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: GamePanel(
+                    ribbon: ribbon,
+                    ribbonColor: ribbonColor,
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
