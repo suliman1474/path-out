@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'screens/home_screen.dart';
 import 'services/ad_service.dart';
+import 'services/notification_service.dart';
 import 'ui/app_theme.dart';
 
 Future<void> main() async {
@@ -11,11 +12,39 @@ Future<void> main() async {
   runApp(const PathOutApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     AdService.instance.init();
+    NotificationService.instance.init();
   });
 }
 
-class PathOutApp extends StatelessWidget {
+class PathOutApp extends StatefulWidget {
   const PathOutApp({super.key});
+
+  @override
+  State<PathOutApp> createState() => _PathOutAppState();
+}
+
+class _PathOutAppState extends State<PathOutApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.instance.init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationService.instance.onForeground();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      NotificationService.instance.onBackground();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

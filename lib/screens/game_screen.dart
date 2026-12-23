@@ -7,6 +7,7 @@ import '../game/economy.dart';
 import '../game/levels.dart';
 import '../game/models.dart';
 import '../services/ad_service.dart';
+import '../services/notification_service.dart';
 import '../services/progress_store.dart';
 import '../services/sound_service.dart';
 import '../ui/app_theme.dart';
@@ -46,6 +47,9 @@ class _GameScreenState extends State<GameScreen> {
   bool _noLives = false;
   bool _ready = false;
   bool _watchingAd = false;
+  int _dailyStreak = 0;
+  LivesSnapshot _lifeClock = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
+  Timer? _lifeTicker;
 
   int get _starsEarned => Economy.starsForHearts((3 - _mistakes).clamp(1, 3));
 
@@ -57,6 +61,12 @@ class _GameScreenState extends State<GameScreen> {
     _boot();
   }
 
+  @override
+  void dispose() {
+    _lifeTicker?.cancel();
+    super.dispose();
+  }
+
   Level _level() {
     if (widget.daily) return LevelCatalog.daily(DateTime.now());
     return LevelCatalog.byIndex(_levelIndex);
@@ -66,6 +76,7 @@ class _GameScreenState extends State<GameScreen> {
     final hints = await _store.hintsLeft();
     final seen = await _store.seenHelp();
     final lives = await _store.lives();
+    final daily = widget.daily ? await _store.daily() : null;
     final board = await _restoredBoard();
     if (!mounted) return;
     setState(() {
@@ -73,10 +84,30 @@ class _GameScreenState extends State<GameScreen> {
       _mistakes = board.mistakes;
       _hints = hints;
       _lives = lives.lives;
+      _lifeClock = lives;
+      _dailyStreak = daily?.streak ?? 0;
       _noLives = lives.isEmpty;
       _lost = false;
       _showHelp = !seen && !widget.daily && _levelIndex == 0;
       _ready = true;
+    });
+    _syncLifeTicker();
+  }
+
+  void _syncLifeTicker() {
+    _lifeTicker?.cancel();
+    if (_lifeClock.isFull) return;
+    _lifeTicker = Timer.periodic(const Duration(seconds: 1), (_) async {
+      final lives = await _store.lives();
+      if (!mounted) return;
+      setState(() {
+        _lifeClock = lives;
+        _lives = lives.lives;
+        if (!lives.isEmpty) {
+          _noLives = false;
+        }
+      });
+      if (lives.isFull) _lifeTicker?.cancel();
     });
   }
 
@@ -141,11 +172,13 @@ class _GameScreenState extends State<GameScreen> {
     final lives = await _store.spendLife();
     _mistakes += 1;
     _lives = lives.lives;
+    _lifeClock = lives;
     _noLives = lives.isEmpty;
     if (_lives <= 0) {
       _lost = true;
       SoundService.instance.fail();
     }
+    _syncLifeTicker();
     await _saveProgress();
     if (mounted) setState(() => _busy = false);
   }
@@ -169,7 +202,8 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _onWin() async {
     SoundService.instance.win();
     if (widget.daily) {
-      await _store.completeDaily();
+      final daily = await _store.completeDaily();
+      _dailyStreak = daily.streak;
     } else {
       await _store.unlockThrough(_levelIndex + 1);
       await _store.saveStars(_levelIndex, _starsEarned);
@@ -223,9 +257,11 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
     setState(() {
       _lives = lives.lives;
+      _lifeClock = lives;
       _lost = false;
       _noLives = lives.isEmpty;
     });
+    _syncLifeTicker();
   }
 
   Future<void> _watchForLife() async {
@@ -235,9 +271,11 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
     setState(() {
       _lives = lives.lives;
+      _lifeClock = lives;
       _noLives = lives.isEmpty;
       _lost = lives.isEmpty;
     });
+    _syncLifeTicker();
   }
 
   Future<LivesSnapshot> _syncLives() async {
@@ -245,8 +283,10 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return lives;
     setState(() {
       _lives = lives.lives;
+      _lifeClock = lives;
       _noLives = lives.isEmpty;
     });
+    _syncLifeTicker();
     return lives;
   }
 
@@ -276,11 +316,17 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _leave() async {
+    if (_won) {
+      await NotificationService.instance.maybeAskAfterFirstWin(context);
+      if (!mounted) return;
+    }
     await _saveProgress();
     if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _next() async {
+    await NotificationService.instance.maybeAskAfterFirstWin(context);
+    if (!mounted) return;
     if (widget.daily || _levelIndex >= LevelCatalog.count - 1) {
       Navigator.of(context).pop();
       return;
@@ -317,7 +363,11 @@ class _GameScreenState extends State<GameScreen> {
   @override
   Widget build(BuildContext context) {
     final title = widget.daily ? 'Daily board' : 'Level ${_levelIndex + 1}';
-    final chapter = widget.daily ? 'Today only' : LevelCatalog.chapterName(_levelIndex);
+    final chapter = widget.daily
+        ? (_dailyStreak > 0 ? 'Today only  ·  streak $_dailyStreak' : 'Today only')
+        : LevelCatalog.chapterName(_levelIndex);
+    final wait = _lifeClock.timeUntilNext(DateTime.now());
+    final waitText = wait == null ? null : Economy.formatWait(wait);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -462,24 +512,7 @@ class _GameScreenState extends State<GameScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: List.generate(3, (index) {
-                              final lit = index < _starsEarned;
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Icon(
-                                  Icons.star_rounded,
-                                  size: index == 1 ? 52 : 42,
-                                  color: lit ? AppColors.gold : AppColors.line,
-                                ),
-                              );
-                            }),
-                          ),
-                        ),
+                        _WinStars(lit: _starsEarned),
                         const SizedBox(height: 8),
                         Text(
                           _mistakes == 0 ? 'Clean run' : 'Board cleared',
@@ -488,13 +521,25 @@ class _GameScreenState extends State<GameScreen> {
                         const SizedBox(height: 6),
                         Text(
                           widget.daily
-                              ? 'Come back tomorrow for a new board.'
+                              ? (_dailyStreak > 1
+                                  ? 'Streak $_dailyStreak. Come back tomorrow for a new board.'
+                                  : 'Come back tomorrow for a new board.')
                               : _levelIndex % 10 == 9
                                   ? '${LevelCatalog.chapterName(_levelIndex)} complete.'
                                   : 'Every arrow found a way out.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
+                        if (!widget.daily) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            _mistakes == 0 ? 'No lives lost' : '$_mistakes ${_mistakes == 1 ? 'life' : 'lives'} used',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         GameButton(
                           label: widget.daily || _levelIndex >= LevelCatalog.count - 1
@@ -515,7 +560,9 @@ class _GameScreenState extends State<GameScreen> {
                         const Icon(Icons.heart_broken_rounded, color: AppColors.heart, size: 54),
                         const SizedBox(height: 8),
                         Text(
-                          'No lives left. Watch a short ad for one life, or wait for the 10 minute refill. Lives left: $_lives.',
+                          waitText == null
+                              ? 'Watch a short ad for one life, or wait for the refill.'
+                              : 'Next life in $waitText. Watch an ad to keep playing now.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                         ),
@@ -545,10 +592,12 @@ class _GameScreenState extends State<GameScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'A life comes back every 10 minutes. Watch an ad to play now.',
+                        Text(
+                          waitText == null
+                              ? 'A life comes back every 10 minutes. Watch an ad to play now.'
+                              : 'Next life in $waitText. Watch an ad to play now.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
+                          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                         ),
                         const SizedBox(height: 16),
                         GameButton(
@@ -573,6 +622,42 @@ class _GameScreenState extends State<GameScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WinStars extends StatelessWidget {
+  const _WinStars({required this.lit});
+
+  final int lit;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (index) {
+          final on = index < lit;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.4, end: 1),
+              duration: Duration(milliseconds: 280 + index * 120),
+              curve: Curves.elasticOut,
+              builder: (context, value, child) {
+                return Transform.scale(scale: value, child: child);
+              },
+              child: Icon(
+                Icons.star_rounded,
+                size: index == 1 ? 52 : 42,
+                color: on ? AppColors.gold : AppColors.line,
+              ),
+            ),
+          );
+        }),
       ),
     );
   }

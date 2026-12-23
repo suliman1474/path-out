@@ -64,6 +64,8 @@ class ProgressStore {
   static const _streakDayKey = 'path_out_streak_day';
   static const _boardsKey = 'path_out_boards';
   static const _dailyBoardKey = 'path_out_daily_board';
+  static const _askedNotifyKey = 'path_out_asked_notify';
+  static const _notifyEnabledKey = 'path_out_notify_enabled';
 
   Future<int> unlockedLevel() async {
     final prefs = await SharedPreferences.getInstance();
@@ -86,6 +88,26 @@ class ProgressStore {
   Future<void> markHelpSeen() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_seenHelpKey, true);
+  }
+
+  Future<bool> askedNotify() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_askedNotifyKey) ?? false;
+  }
+
+  Future<void> markAskedNotify() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_askedNotifyKey, true);
+  }
+
+  Future<bool> notifyEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_notifyEnabledKey) ?? false;
+  }
+
+  Future<void> setNotifyEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notifyEnabledKey, enabled);
   }
 
   Future<LivesSnapshot> lives({DateTime? now}) async {

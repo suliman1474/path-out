@@ -14,6 +14,8 @@ void main() {
     expect(find.text('Path Out'), findsOneWidget);
     expect(find.text('Start level 1'), findsOneWidget);
     expect(find.text('Play daily board'), findsOneWidget);
+    expect(find.text('Daily board'), findsOneWidget);
+    expect(find.text('A new board every day'), findsOneWidget);
     expect(find.text('0 / 200'), findsOneWidget);
     expect(find.text('First Paths'), findsOneWidget);
   });
@@ -30,5 +32,6 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Path Out'), findsOneWidget);
     expect(find.text('Start level 1'), findsOneWidget);
+    expect(find.text('Play daily board'), findsOneWidget);
   });
 }

@@ -218,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'Path Out stores level progress, lives, hints, and stars on this phone. Ads are shown by Google and may use device advertising signals. No account is required.',
+                      'Path Out stores level progress, lives, hints, and stars on this phone. Optional reminders stay on this phone. Ads are shown by Google and may use device advertising signals. No account is required.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                     ),
@@ -335,20 +335,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               _StatChip(icon: Icons.local_fire_department_rounded, label: '${_daily.streak}'),
                             ],
                           ),
-                          const SizedBox(height: 44),
+                          const SizedBox(height: 18),
                           GameButton(
                             label: _unlocked == 0 ? 'Start level 1' : 'Continue level ${_unlocked + 1}',
                             icon: Icons.play_arrow_rounded,
                             onTap: () => _open(_currentIndex),
                           ),
-                          const SizedBox(height: 24),
-                          GameButton(
-                            label: _daily.cleared ? 'Replay daily board' : 'Play daily board',
-                            icon: Icons.wb_sunny_rounded,
-                            color: _daily.cleared ? AppColors.teal : AppColors.gold,
-                            shadow: _daily.cleared ? AppColors.tealDark : AppColors.goldDark,
-                            foreground: _daily.cleared ? Colors.white : AppColors.ink,
-                            onTap: () => _open(0, daily: true),
+                          const SizedBox(height: 12),
+                          _DailyCard(
+                            daily: _daily,
+                            onPlay: () => _open(0, daily: true),
                           ),
                         ],
                       ),
@@ -698,6 +694,81 @@ class _LevelNode extends StatelessWidget {
                 );
               }),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyCard extends StatelessWidget {
+  const _DailyCard({required this.daily, required this.onPlay});
+
+  final DailySnapshot daily;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 380;
+    final subtitle = daily.cleared
+        ? (daily.streak > 0 ? 'Cleared today  ·  streak ${daily.streak}' : 'Cleared today')
+        : (daily.streak > 0 ? 'Streak ${daily.streak}  ·  waiting today' : 'A new board every day');
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(compact ? 10 : 12, 10, compact ? 10 : 12, 10),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFF0E0C8), width: 2),
+        boxShadow: const [
+          BoxShadow(color: Color(0xFFD9C4A4), offset: Offset(0, 3)),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: daily.cleared ? AppColors.teal : AppColors.gold,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  daily.cleared ? Icons.check_rounded : Icons.wb_sunny_rounded,
+                  color: daily.cleared ? Colors.white : AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Daily board', style: gameTitle(size: 20)),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          GameButton(
+            label: daily.cleared ? 'Replay daily board' : 'Play daily board',
+            icon: Icons.wb_sunny_rounded,
+            color: daily.cleared ? AppColors.teal : AppColors.gold,
+            shadow: daily.cleared ? AppColors.tealDark : AppColors.goldDark,
+            foreground: daily.cleared ? Colors.white : AppColors.ink,
+            onTap: onPlay,
           ),
         ],
       ),
