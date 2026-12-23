@@ -47,23 +47,42 @@ class ArrowPiece {
 }
 
 class Level {
-  const Level({
+  Level({
     required this.index,
     required this.cols,
     required this.rows,
     required this.arrows,
     required this.difficulty,
-  });
+    Set<Cell>? mask,
+  }) : mask = mask ??
+            {
+              for (var y = 0; y < rows; y++)
+                for (var x = 0; x < cols; x++) Cell(x, y),
+            };
 
   final int index;
   final int cols;
   final int rows;
   final List<ArrowPiece> arrows;
   final String difficulty;
+  final Set<Cell> mask;
+
+  bool get isShaped => mask.length < cols * rows;
+
+  bool inBounds(Cell cell) =>
+      cell.x >= 0 && cell.y >= 0 && cell.x < cols && cell.y < rows;
+
+  bool isPlayable(Cell cell) => mask.contains(cell);
 }
 
 class BoardState {
-  BoardState(this.level) : remaining = {for (final arrow in level.arrows) arrow.id};
+  BoardState(this.level, {Iterable<int>? remainingIds})
+      : remaining = remainingIds == null
+            ? {for (final arrow in level.arrows) arrow.id}
+            : {
+                for (final id in remainingIds)
+                  if (level.arrows.any((arrow) => arrow.id == id)) id,
+              };
 
   final Level level;
   final Set<int> remaining;
@@ -86,10 +105,7 @@ class BoardState {
   bool canExit(ArrowPiece arrow) {
     final occupied = occupancy();
     var cursor = arrow.head.step(arrow.dir);
-    while (cursor.x >= 0 &&
-        cursor.y >= 0 &&
-        cursor.x < level.cols &&
-        cursor.y < level.rows) {
+    while (level.inBounds(cursor)) {
       final blocker = occupied[cursor];
       if (blocker != null && blocker != arrow.id) return false;
       cursor = cursor.step(arrow.dir);

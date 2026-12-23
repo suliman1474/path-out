@@ -31,16 +31,19 @@ class _GameScreenState extends State<GameScreen> {
 
   late int _levelIndex;
   late BoardState _board;
-  int _hearts = 3;
   int _hints = Economy.dailyFreeHints;
   int _lives = Economy.maxLives;
+  int _mistakes = 0;
   int? _hintId;
+  int? _exitingId;
   bool _busy = false;
   bool _won = false;
   bool _lost = false;
-  bool _lifeSpent = false;
   bool _showHelp = false;
   bool _noLives = false;
+  bool _ready = false;
+
+  int get _starsEarned => Economy.starsForHearts((3 - _mistakes).clamp(1, 3));
 
   @override
   void initState() {
@@ -59,13 +62,64 @@ class _GameScreenState extends State<GameScreen> {
     final hints = await _store.hintsLeft();
     final seen = await _store.seenHelp();
     final lives = await _store.lives();
+    final board = await _restoredBoard();
     if (!mounted) return;
     setState(() {
+      _board = board.state;
+      _mistakes = board.mistakes;
       _hints = hints;
       _lives = lives.lives;
       _noLives = lives.isEmpty;
+      _lost = false;
       _showHelp = !seen && !widget.daily && _levelIndex == 0;
+      _ready = true;
     });
+  }
+
+  Future<({BoardState state, int mistakes})> _restoredBoard() async {
+    final level = _level();
+    final saved = widget.daily
+        ? await _store.dailyBoardProgress()
+        : await _store.boardProgress(_levelIndex);
+    if (saved == null) {
+      return (state: BoardState(level), mistakes: 0);
+    }
+    final restored = BoardState(level, remainingIds: saved.remaining);
+    if (restored.remaining.isEmpty ||
+        (restored.remaining.length == level.arrows.length && saved.mistakes == 0)) {
+      return (state: BoardState(level), mistakes: 0);
+    }
+    return (state: restored, mistakes: saved.mistakes);
+  }
+
+  Future<void> _saveProgress() async {
+    if (_won) return;
+    final remaining = [
+      for (final id in _board.remaining)
+        if (id != _exitingId) id,
+    ];
+    if (remaining.isEmpty) {
+      await _clearProgress();
+      return;
+    }
+    if (remaining.length == _board.level.arrows.length && _mistakes == 0) {
+      await _clearProgress();
+      return;
+    }
+    final progress = BoardProgress(remaining: remaining, mistakes: _mistakes);
+    if (widget.daily) {
+      await _store.saveDailyBoardProgress(progress);
+    } else {
+      await _store.saveBoardProgress(_levelIndex, progress);
+    }
+  }
+
+  Future<void> _clearProgress() async {
+    if (widget.daily) {
+      await _store.clearDailyBoardProgress();
+    } else {
+      await _store.clearBoardProgress(_levelIndex);
+    }
   }
 
   Future<void> _tap(int id) async {
@@ -76,20 +130,29 @@ class _GameScreenState extends State<GameScreen> {
     if (_board.canExit(arrow)) {
       HapticFeedback.selectionClick();
       SoundService.instance.exit();
+      _exitingId = id;
+      await _saveProgress();
       await _boardKey.currentState?.playExit(id);
       _board.remaining.remove(id);
+      _exitingId = null;
       _hintId = null;
       if (_board.cleared) {
         await _onWin();
+      } else {
+        await _saveProgress();
       }
     } else {
       SoundService.instance.block();
       await _boardKey.currentState?.playBlocked(id);
-      _hearts -= 1;
-      if (_hearts <= 0) {
+      final lives = await _store.spendLife();
+      _mistakes += 1;
+      _lives = lives.lives;
+      _noLives = lives.isEmpty;
+      if (_lives <= 0) {
         _lost = true;
         SoundService.instance.fail();
       }
+      await _saveProgress();
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -100,8 +163,9 @@ class _GameScreenState extends State<GameScreen> {
       await _store.completeDaily();
     } else {
       await _store.unlockThrough(_levelIndex + 1);
-      await _store.saveStars(_levelIndex, Economy.starsForHearts(_hearts));
+      await _store.saveStars(_levelIndex, _starsEarned);
     }
+    await _clearProgress();
     await Future<void>.delayed(const Duration(milliseconds: 280));
     if (!widget.daily) {
       await AdService.instance.showInterstitialIfNeeded(_levelIndex);
@@ -126,9 +190,12 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _watchForHeart() async {
     final earned = await AdService.instance.showRewarded();
     if (!earned || !mounted) return;
+    final lives = await _store.grantLife();
+    if (!mounted) return;
     setState(() {
-      _hearts = 1;
+      _lives = lives.lives;
       _lost = false;
+      _noLives = lives.isEmpty;
     });
   }
 
@@ -140,40 +207,45 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _lives = lives.lives;
       _noLives = lives.isEmpty;
+      _lost = lives.isEmpty;
     });
   }
 
-  Future<void> _spendLifeIfNeeded() async {
-    if (_lifeSpent || !_lost) return;
-    final lives = await _store.spendLife();
-    _lifeSpent = true;
-    _lives = lives.lives;
-    _noLives = lives.isEmpty;
+  Future<LivesSnapshot> _syncLives() async {
+    final lives = await _store.lives();
+    if (!mounted) return lives;
+    setState(() {
+      _lives = lives.lives;
+      _noLives = lives.isEmpty;
+    });
+    return lives;
   }
 
   Future<void> _restart() async {
     if (_busy) return;
-    await _spendLifeIfNeeded();
+    final lives = await _syncLives();
     if (!mounted) return;
-    if (_noLives) {
+    if (lives.isEmpty) {
       setState(() {
-        _lost = false;
+        _lost = true;
+        _noLives = true;
       });
       return;
     }
+    await _clearProgress();
     setState(() {
       _board = BoardState(_level());
-      _hearts = 3;
+      _mistakes = 0;
       _hintId = null;
+      _exitingId = null;
       _won = false;
       _lost = false;
-      _lifeSpent = false;
       _busy = false;
     });
   }
 
   Future<void> _leave() async {
-    await _spendLifeIfNeeded();
+    await _saveProgress();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -187,21 +259,25 @@ class _GameScreenState extends State<GameScreen> {
     if (lives.isEmpty) {
       setState(() {
         _won = false;
+        _lost = true;
         _noLives = true;
         _lives = 0;
       });
       return;
     }
+    _levelIndex += 1;
+    final board = await _restoredBoard();
+    if (!mounted) return;
     setState(() {
-      _levelIndex += 1;
-      _board = BoardState(_level());
-      _hearts = 3;
+      _board = board.state;
+      _mistakes = board.mistakes;
       _hintId = null;
+      _exitingId = null;
       _won = false;
       _lost = false;
-      _lifeSpent = false;
       _busy = false;
       _lives = lives.lives;
+      _noLives = false;
     });
   }
 
@@ -218,10 +294,17 @@ class _GameScreenState extends State<GameScreen> {
       child: Scaffold(
         body: GameBackdrop(
           child: SafeArea(
-            child: Stack(
+            child: !_ready
+                ? const Center(child: CircularProgressIndicator())
+                : Stack(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                  padding: EdgeInsets.fromLTRB(
+                    MediaQuery.sizeOf(context).width < 380 ? 10 : 14,
+                    8,
+                    MediaQuery.sizeOf(context).width < 380 ? 10 : 14,
+                    14,
+                  ),
                   child: Column(
                     children: [
                       Row(
@@ -233,9 +316,13 @@ class _GameScreenState extends State<GameScreen> {
                           Expanded(
                             child: Column(
                               children: [
-                                Text(title, style: gameTitle(size: 28)),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(title, style: gameTitle(size: 28)),
+                                ),
                                 Text(
                                   '$chapter  ·  ${_board.remaining.length} left',
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: AppColors.muted,
                                     fontWeight: FontWeight.w800,
@@ -246,7 +333,7 @@ class _GameScreenState extends State<GameScreen> {
                           ),
                           Row(
                             children: List.generate(3, (index) {
-                              final alive = index < _hearts;
+                              final alive = index < _lives;
                               return Padding(
                                 padding: const EdgeInsets.only(left: 2),
                                 child: AnimatedScale(
@@ -318,7 +405,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const _HelpStep(
                           icon: Icons.favorite_rounded,
-                          text: 'A blocked tap costs one heart. Losing the board costs a life.',
+                          text: 'A blocked tap costs one life. Lives stay spent until the timer refills them.',
                         ),
                         const SizedBox(height: 16),
                         GameButton(
@@ -338,23 +425,27 @@ class _GameScreenState extends State<GameScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(3, (index) {
-                            final lit = index < _hearts;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: Icon(
-                                Icons.star_rounded,
-                                size: index == 1 ? 52 : 42,
-                                color: lit ? AppColors.gold : AppColors.line,
-                              ),
-                            );
-                          }),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: List.generate(3, (index) {
+                              final lit = index < _starsEarned;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: Icon(
+                                  Icons.star_rounded,
+                                  size: index == 1 ? 52 : 42,
+                                  color: lit ? AppColors.gold : AppColors.line,
+                                ),
+                              );
+                            }),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          _hearts == 3 ? 'Clean run' : 'Board cleared',
+                          _mistakes == 0 ? 'Clean run' : 'Board cleared',
                           style: gameTitle(size: 26),
                         ),
                         const SizedBox(height: 6),
@@ -387,7 +478,7 @@ class _GameScreenState extends State<GameScreen> {
                         const Icon(Icons.heart_broken_rounded, color: AppColors.heart, size: 54),
                         const SizedBox(height: 8),
                         Text(
-                          'Watch a short ad for one more heart, or give up this life. Lives left: $_lives.',
+                          'No lives left. Watch a short ad for one life, or wait for the 10 minute refill. Lives left: $_lives.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                         ),
@@ -401,9 +492,9 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(height: 10),
                         TextButton(
-                          onPressed: _restart,
+                          onPressed: _leave,
                           child: const Text(
-                            'Give up life',
+                            'Back home',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
@@ -432,7 +523,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(height: 10),
                         TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
+                          onPressed: _leave,
                           child: const Text(
                             'Back home',
                             style: TextStyle(fontWeight: FontWeight.w800),
@@ -534,7 +625,7 @@ class _GameMessage extends StatelessWidget {
               child: Transform.scale(
                 scale: 0.72 + (0.28 * value),
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 380 ? 12 : 24),
                   child: GamePanel(
                     ribbon: ribbon,
                     ribbonColor: ribbonColor,

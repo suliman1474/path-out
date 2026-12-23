@@ -9,18 +9,28 @@ void main() {
       expect(level.arrows.length, greaterThanOrEqualTo(8), reason: 'Level ${level.index + 1} is too sparse');
       expect(board.firstFreeArrow(), isNotNull, reason: 'Level ${level.index + 1} has no opening move');
       expect(board.isSolvable, isTrue, reason: 'Level ${level.index + 1} is not solvable');
+      for (final arrow in level.arrows) {
+        expect(arrow.cells.every(level.isPlayable), isTrue, reason: 'Level ${level.index + 1} leaves the shape');
+      }
     }
   });
 
-  test('levels 6 to 30 ask for move order', () {
-    for (var i = 5; i < 30; i++) {
+  test('levels 7 to 30 ask for move order', () {
+    for (var i = 6; i < 30; i++) {
       final level = LevelCatalog.byIndex(i);
       final board = BoardState(level);
       final free = board.liveArrows.where(board.canExit).length;
       expect(level.arrows.length, greaterThanOrEqualTo(10), reason: 'Level ${i + 1} is too small');
-      expect(free, lessThanOrEqualTo(4), reason: 'Level ${i + 1} still has $free free arrows');
+      expect(free, lessThanOrEqualTo(3), reason: 'Level ${i + 1} still has $free free arrows');
       expect(free, lessThan(level.arrows.length), reason: 'Level ${i + 1} is fully open');
     }
+  });
+
+  test('levels from 30 use shaped boards', () {
+    expect(LevelCatalog.byIndex(28).isShaped, isFalse);
+    expect(LevelCatalog.byIndex(29).isShaped, isTrue);
+    expect(LevelCatalog.count, 200);
+    expect(LevelCatalog.chapterCount, 20);
   });
 
   test('daily board is solvable', () {

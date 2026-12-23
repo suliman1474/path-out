@@ -164,37 +164,60 @@ class _BoardPainter extends CustomPainter {
     canvas.save();
     canvas.translate(pad, pad);
 
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & boardSize,
-      const Radius.circular(28),
-    );
-    canvas.drawRRect(
-      rrect.shift(const Offset(0, 6)),
-      Paint()..color = const Color(0x22000000),
-    );
-    canvas.drawRRect(rrect, Paint()..color = AppColors.card);
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = const Color(0xFFE7D3B0)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
+    if (board.level.isShaped) {
+      _drawShapedBoard(canvas);
+    } else {
+      final rrect = RRect.fromRectAndRadius(
+        Offset.zero & boardSize,
+        const Radius.circular(28),
+      );
+      canvas.drawRRect(
+        rrect.shift(const Offset(0, 6)),
+        Paint()..color = const Color(0x22000000),
+      );
+      canvas.drawRRect(rrect, Paint()..color = AppColors.card);
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = const Color(0xFFE7D3B0)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
 
-    canvas.save();
-    canvas.clipRRect(rrect);
-    final dot = Paint()..color = const Color(0xFFD9CBB8);
-    for (var y = 0; y < board.level.rows; y++) {
-      for (var x = 0; x < board.level.cols; x++) {
-        canvas.drawCircle(Offset((x + 0.5) * cell, (y + 0.5) * cell), 2.2, dot);
+      canvas.save();
+      canvas.clipRRect(rrect);
+      final dot = Paint()..color = const Color(0xFFD9CBB8);
+      for (var y = 0; y < board.level.rows; y++) {
+        for (var x = 0; x < board.level.cols; x++) {
+          canvas.drawCircle(Offset((x + 0.5) * cell, (y + 0.5) * cell), 2.2, dot);
+        }
       }
+      canvas.restore();
     }
-    canvas.restore();
 
     for (final arrow in board.liveArrows) {
       _drawArrow(canvas, arrow);
     }
     canvas.restore();
+  }
+
+  void _drawShapedBoard(Canvas canvas) {
+    final fill = Paint()..color = AppColors.card;
+    final edge = Paint()
+      ..color = const Color(0xFFE7D3B0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4;
+    final shadow = Paint()..color = const Color(0x22000000);
+    final dot = Paint()..color = const Color(0xFFD9CBB8);
+    final radius = Radius.circular(cell * 0.28);
+    for (final cellPos in board.level.mask) {
+      final rect = Rect.fromLTWH(cellPos.x * cell + 0.6, cellPos.y * cell + 0.6, cell - 1.2, cell - 1.2);
+      final tile = RRect.fromRectAndRadius(rect, radius);
+      canvas.drawRRect(tile.shift(const Offset(0, 3)), shadow);
+      canvas.drawRRect(tile, fill);
+      canvas.drawRRect(tile, edge);
+      canvas.drawCircle(Offset((cellPos.x + 0.5) * cell, (cellPos.y + 0.5) * cell), 2.2, dot);
+    }
   }
 
   void _drawArrow(Canvas canvas, ArrowPiece arrow) {

@@ -57,7 +57,7 @@ class _GameButtonState extends State<GameButton> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 80),
         transform: Matrix4.translationValues(0, _down ? 4 : 0, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: widget.color,
           borderRadius: BorderRadius.circular(22),
@@ -68,18 +68,22 @@ class _GameButtonState extends State<GameButton> {
             ),
           ],
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (widget.icon != null) ...[
-              Icon(widget.icon, color: widget.foreground),
-              const SizedBox(width: 8),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(widget.icon, color: widget.foreground),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                widget.label,
+                style: gameTitle(size: 22, color: widget.foreground),
+              ),
             ],
-            Text(
-              widget.label,
-              style: gameTitle(size: 22, color: widget.foreground),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -130,9 +134,15 @@ class GamePanel extends StatelessWidget {
                 ),
               ],
             ),
-            child: Text(
-              ribbon!,
-              style: gameTitle(size: 22, color: Colors.white),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  ribbon!,
+                  style: gameTitle(size: 22, color: Colors.white),
+                ),
+              ),
             ),
           ),
       ],

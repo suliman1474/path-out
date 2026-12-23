@@ -1,7 +1,42 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../game/economy.dart';
 import '../game/levels.dart';
+
+class BoardProgress {
+  const BoardProgress({
+    required this.remaining,
+    required this.mistakes,
+  });
+
+  final List<int> remaining;
+  final int mistakes;
+
+  Map<String, Object> toJson() => {
+        'remaining': remaining,
+        'mistakes': mistakes,
+      };
+
+  static BoardProgress? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final remainingRaw = raw['remaining'];
+    if (remainingRaw is! List) return null;
+    final remaining = [
+      for (final value in remainingRaw)
+        if (value is int) value else if (value is num) value.toInt(),
+    ];
+    if (remaining.isEmpty) return null;
+    final mistakesRaw = raw['mistakes'];
+    final mistakes = mistakesRaw is int
+        ? mistakesRaw
+        : mistakesRaw is num
+            ? mistakesRaw.toInt()
+            : 0;
+    return BoardProgress(remaining: remaining, mistakes: mistakes.clamp(0, 99));
+  }
+}
 
 class DailySnapshot {
   const DailySnapshot({
@@ -27,6 +62,8 @@ class ProgressStore {
   static const _dailyClearedKey = 'path_out_daily_cleared';
   static const _streakKey = 'path_out_streak';
   static const _streakDayKey = 'path_out_streak_day';
+  static const _boardsKey = 'path_out_boards';
+  static const _dailyBoardKey = 'path_out_daily_board';
 
   Future<int> unlockedLevel() async {
     final prefs = await SharedPreferences.getInstance();
@@ -168,6 +205,72 @@ class ProgressStore {
     await prefs.setInt(_streakKey, streak);
     await prefs.setString(_streakDayKey, today);
     return DailySnapshot(dayKey: today, cleared: true, streak: streak);
+  }
+
+  Future<BoardProgress?> boardProgress(int levelIndex) async {
+    final prefs = await SharedPreferences.getInstance();
+    final boards = _readBoards(prefs);
+    return BoardProgress.fromJson(boards['$levelIndex']);
+  }
+
+  Future<void> saveBoardProgress(int levelIndex, BoardProgress progress) async {
+    final prefs = await SharedPreferences.getInstance();
+    final boards = _readBoards(prefs);
+    boards['$levelIndex'] = progress.toJson();
+    await prefs.setString(_boardsKey, jsonEncode(boards));
+  }
+
+  Future<void> clearBoardProgress(int levelIndex) async {
+    final prefs = await SharedPreferences.getInstance();
+    final boards = _readBoards(prefs);
+    if (boards.remove('$levelIndex') == null) return;
+    await prefs.setString(_boardsKey, jsonEncode(boards));
+  }
+
+  Future<BoardProgress?> dailyBoardProgress({DateTime? now}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_dailyBoardKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final today = Economy.dayKey(now ?? DateTime.now());
+      if (decoded['day'] != today) return null;
+      return BoardProgress.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveDailyBoardProgress(BoardProgress progress, {DateTime? now}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _dailyBoardKey,
+      jsonEncode({
+        'day': Economy.dayKey(now ?? DateTime.now()),
+        ...progress.toJson(),
+      }),
+    );
+  }
+
+  Future<void> clearDailyBoardProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_dailyBoardKey);
+  }
+
+  Map<String, dynamic> _readBoards(SharedPreferences prefs) {
+    final raw = prefs.getString(_boardsKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) {
+        return {
+          for (final entry in decoded.entries) '${entry.key}': entry.value,
+        };
+      }
+    } catch (_) {}
+    return <String, dynamic>{};
   }
 
   Future<void> _writeLives(SharedPreferences prefs, LivesSnapshot snapshot) async {

@@ -9,8 +9,14 @@ class AdService {
   AdService._();
   static final AdService instance = AdService._();
 
-  static const _interstitialId = 'ca-app-pub-3940256099942544/1033173712';
-  static const _rewardedId = 'ca-app-pub-3940256099942544/5224354917';
+  static const _testInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
+  static const _testRewardedId = 'ca-app-pub-3940256099942544/5224354917';
+  static const _liveInterstitialId = 'ca-app-pub-7492636606257482/7593514864';
+  static const _liveRewardedId = 'ca-app-pub-7492636606257482/9533282494';
+
+  static String get _interstitialId =>
+      kReleaseMode ? _liveInterstitialId : _testInterstitialId;
+  static String get _rewardedId => kReleaseMode ? _liveRewardedId : _testRewardedId;
 
   InterstitialAd? _interstitial;
   RewardedAd? _rewarded;

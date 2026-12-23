@@ -1,9 +1,10 @@
 import 'dart:math';
 
+import 'board_mask.dart';
 import 'models.dart';
 
 class LevelCatalog {
-  static const int count = 80;
+  static const int count = 200;
   static final Map<int, Level> _cache = {};
   static final Map<String, Level> _dailyCache = {};
 
@@ -16,15 +17,30 @@ class LevelCatalog {
     'Rush',
     'Maze',
     'Last Gate',
+    'Switchbacks',
+    'Narrows',
+    'Islands',
+    'Crown',
+    'Labyrinth',
+    'Fault Line',
+    'High Wall',
+    'Crosswind',
+    'Deep Cut',
+    'Iron Ring',
+    'Night Path',
+    'Final Gate',
   ];
+
+  static int get chapterCount => (count / 10).ceil();
 
   static List<Level> get all => [
         for (var i = 0; i < count; i++) byIndex(i),
       ];
 
   static String chapterName(int index) {
-    final chapter = (index.clamp(0, count - 1) ~/ 10).clamp(0, chapterNames.length - 1);
-    return chapterNames[chapter];
+    final chapter = index.clamp(0, count - 1) ~/ 10;
+    if (chapter < chapterNames.length) return chapterNames[chapter];
+    return 'Chapter ${chapter + 1}';
   }
 
   static Level byIndex(int index) {
@@ -64,25 +80,34 @@ class LevelCatalog {
       }
       if (free <= _maxFree(index)) return level;
     }
-    return best ?? _fallback(index);
+    if (best != null) return best;
+    for (var attempt = 0; attempt < 24; attempt++) {
+      final level = _tryBuild(
+        index: index,
+        seed: 44000 + index * 13 + attempt * 19,
+        relaxed: true,
+      );
+      if (level != null) return level;
+    }
+    return _fallback(index);
   }
 
   static int _maxFree(int index) {
-    if (index < 5) return 4;
-    if (index < 15) return 2;
-    if (index < 30) return 2;
-    return 3;
+    if (index < 6) return 4;
+    if (index < 12) return 2;
+    return 1;
   }
 
   static Level? _tryBuild({
     required int index,
     required int seed,
     bool daily = false,
+    bool relaxed = false,
   }) {
     final rng = Random(seed);
     final cols = daily
         ? 8
-        : index < 5
+        : index < 6
             ? 6
             : index < 18
                 ? 7
@@ -90,28 +115,37 @@ class LevelCatalog {
                     ? 8
                     : 9;
     final rows = daily ? 9 : (index < 10 ? cols : cols + 1);
+    final mask = BoardMask.forLevel(index: index, cols: cols, rows: rows, daily: daily);
     final target = daily
-        ? 22
-        : index < 5
-            ? 11
+        ? 20
+        : index < 6
+            ? 10
             : index < 12
-                ? 16
+                ? 14
                 : index < 30
-                    ? 20
-                    : index < 52
-                        ? 22
-                        : 26;
+                    ? 18
+                    : index < 80
+                        ? 20
+                        : 22;
     final occupied = <Cell>{};
     final arrows = <ArrowPiece>[];
     final allowBend = daily || index >= 1;
 
     final maxFree = _maxFree(daily ? 29 : index);
-    final minFill = max(8, target - 6);
+    final shaped = mask.length < cols * rows;
+    final minFill = relaxed
+        ? 8
+        : index < 6 && !daily
+            ? 8
+            : shaped
+                ? max(8, min(12, mask.length ~/ 4))
+                : max(10, min(target - 4, mask.length ~/ 3));
     for (var id = 0; id < target + 10; id++) {
       var piece = _placeArrow(
         id: id,
         cols: cols,
         rows: rows,
+        mask: mask,
         occupied: occupied,
         existing: arrows,
         rng: rng,
@@ -123,28 +157,44 @@ class LevelCatalog {
           id: id,
           cols: cols,
           rows: rows,
+          mask: mask,
           occupied: occupied,
           existing: arrows,
           rng: rng,
           allowBend: allowBend,
+          allowEdgeExit: true,
+        );
+      }
+      if (piece == null && relaxed) {
+        piece = _placeArrow(
+          id: id,
+          cols: cols,
+          rows: rows,
+          mask: mask,
+          occupied: occupied,
+          existing: arrows,
+          rng: rng,
+          allowBend: allowBend,
+          allowEdgeExit: true,
         );
       }
       if (piece == null) break;
       arrows.add(piece);
       occupied.addAll(piece.cells);
-      if (arrows.length >= minFill && _freeCount(arrows, cols, rows) <= maxFree) {
+      if (arrows.length >= minFill && _freeCount(arrows, cols, rows, mask) <= maxFree) {
         break;
       }
     }
 
     var nextId = arrows.length;
     while (arrows.length >= minFill &&
-        _freeCount(arrows, cols, rows) > maxFree &&
+        _freeCount(arrows, cols, rows, mask) > maxFree &&
         nextId < target + 12) {
       final blocker = _placeBlocker(
         id: nextId,
         cols: cols,
         rows: rows,
+        mask: mask,
         occupied: occupied,
         existing: arrows,
         rng: rng,
@@ -163,13 +213,14 @@ class LevelCatalog {
       cols: cols,
       rows: rows,
       arrows: arrows,
+      mask: mask,
       difficulty: daily
           ? 'Daily'
-          : index < 5
+          : index < 6
               ? 'Easy'
-              : index < 20
+              : index < 29
                   ? 'Normal'
-                  : index < 45
+                  : index < 80
                       ? 'Hard'
                       : 'Expert',
     );
@@ -178,12 +229,13 @@ class LevelCatalog {
     return level;
   }
 
-  static int _freeCount(List<ArrowPiece> arrows, int cols, int rows) {
+  static int _freeCount(List<ArrowPiece> arrows, int cols, int rows, Set<Cell> mask) {
     final level = Level(
       index: 0,
       cols: cols,
       rows: rows,
       arrows: arrows,
+      mask: mask,
       difficulty: 'Easy',
     );
     final board = BoardState(level);
@@ -194,31 +246,31 @@ class LevelCatalog {
     required int id,
     required int cols,
     required int rows,
+    required Set<Cell> mask,
     required Set<Cell> occupied,
     required List<ArrowPiece> existing,
     required Random rng,
     required bool allowBend,
     bool mustBlock = false,
+    bool allowEdgeExit = false,
   }) {
     final dirs = [...Dir.values]..shuffle(rng);
-    final heads = <Cell>[
-      for (var y = 0; y < rows; y++)
-        for (var x = 0; x < cols; x++) Cell(x, y),
-    ]..shuffle(rng);
+    final heads = mask.toList()..shuffle(rng);
     final candidates = <ArrowPiece>[];
 
     for (final dir in dirs) {
       for (final head in heads) {
         if (occupied.contains(head)) continue;
-        if (!_pathClear(head, dir, cols, rows, occupied)) continue;
-        if (existing.isNotEmpty && !_inside(head.step(dir), cols, rows)) continue;
+        if (!_pathClear(head, dir, cols, rows, mask, occupied)) continue;
+        if (!allowEdgeExit && existing.isNotEmpty && !mask.contains(head.step(dir))) {
+          continue;
+        }
         final length = 2 + rng.nextInt(allowBend ? 4 : 3);
         final cells = _grow(
           head: head,
           dir: dir,
           length: length,
-          cols: cols,
-          rows: rows,
+          mask: mask,
           occupied: occupied,
           rng: rng,
           allowBend: allowBend,
@@ -233,15 +285,15 @@ class LevelCatalog {
     if (existing.isEmpty) return candidates.first;
 
     candidates.sort((a, b) {
-      final score = _blockScore(b, existing, occupied, cols, rows)
-          .compareTo(_blockScore(a, existing, occupied, cols, rows));
+      final score = _blockScore(b, existing, occupied, cols, rows, mask)
+          .compareTo(_blockScore(a, existing, occupied, cols, rows, mask));
       if (score != 0) return score;
       return b.cells.length.compareTo(a.cells.length);
     });
-    final best = _blockScore(candidates.first, existing, occupied, cols, rows);
+    final best = _blockScore(candidates.first, existing, occupied, cols, rows, mask);
     if (mustBlock && best <= 0) return null;
     final top = candidates
-        .where((piece) => _blockScore(piece, existing, occupied, cols, rows) >= best)
+        .where((piece) => _blockScore(piece, existing, occupied, cols, rows, mask) >= best)
         .toList();
     return top[rng.nextInt(top.length)];
   }
@@ -250,34 +302,33 @@ class LevelCatalog {
     required int id,
     required int cols,
     required int rows,
+    required Set<Cell> mask,
     required Set<Cell> occupied,
     required List<ArrowPiece> existing,
     required Random rng,
     required bool allowBend,
   }) {
     final free = existing
-        .where((arrow) => _pathClear(arrow.head, arrow.dir, cols, rows, occupied))
+        .where((arrow) => _pathClear(arrow.head, arrow.dir, cols, rows, mask, occupied))
         .toList()
       ..shuffle(rng);
     for (final target in free) {
       final pathCells = <Cell>[];
       var cursor = target.head.step(target.dir);
-      while (_inside(cursor, cols, rows)) {
-        if (!occupied.contains(cursor)) pathCells.add(cursor);
+      while (_inBounds(cursor, cols, rows)) {
+        if (mask.contains(cursor) && !occupied.contains(cursor)) pathCells.add(cursor);
         cursor = cursor.step(target.dir);
       }
       pathCells.shuffle(rng);
       for (final cell in pathCells) {
         final dirs = [...Dir.values]..shuffle(rng);
         for (final dir in dirs) {
-          if (_pathClear(cell, dir, cols, rows, occupied) &&
-              _inside(cell.step(dir), cols, rows)) {
+          if (_pathClear(cell, dir, cols, rows, mask, occupied) && mask.contains(cell.step(dir))) {
             final grown = _grow(
               head: cell,
               dir: dir,
               length: 2 + rng.nextInt(allowBend ? 3 : 2),
-              cols: cols,
-              rows: rows,
+              mask: mask,
               occupied: occupied,
               rng: rng,
               allowBend: allowBend,
@@ -287,8 +338,8 @@ class LevelCatalog {
             }
           }
           final head = cell.step(dir);
-          if (!_inside(head, cols, rows) || occupied.contains(head)) continue;
-          if (!_pathClear(head, dir, cols, rows, occupied)) continue;
+          if (!mask.contains(head) || occupied.contains(head)) continue;
+          if (!_pathClear(head, dir, cols, rows, mask, occupied)) continue;
           return ArrowPiece(id: id, cells: [cell, head], dir: dir);
         }
       }
@@ -297,6 +348,7 @@ class LevelCatalog {
       id: id,
       cols: cols,
       rows: rows,
+      mask: mask,
       occupied: occupied,
       existing: existing,
       rng: rng,
@@ -311,12 +363,13 @@ class LevelCatalog {
     Set<Cell> occupied,
     int cols,
     int rows,
+    Set<Cell> mask,
   ) {
     final blocked = {...occupied, ...candidate.cells};
     var score = 0;
     for (final arrow in existing) {
-      final wasFree = _pathClear(arrow.head, arrow.dir, cols, rows, occupied);
-      final stillFree = _pathClear(arrow.head, arrow.dir, cols, rows, blocked);
+      final wasFree = _pathClear(arrow.head, arrow.dir, cols, rows, mask, occupied);
+      final stillFree = _pathClear(arrow.head, arrow.dir, cols, rows, mask, blocked);
       if (wasFree && !stillFree) score += 1;
     }
     return score;
@@ -326,8 +379,7 @@ class LevelCatalog {
     required Cell head,
     required Dir dir,
     required int length,
-    required int cols,
-    required int rows,
+    required Set<Cell> mask,
     required Set<Cell> occupied,
     required Random rng,
     required bool allowBend,
@@ -345,7 +397,7 @@ class LevelCatalog {
       Dir? chosen;
       for (final option in options) {
         final candidate = cursor.step(option);
-        if (!_inside(candidate, cols, rows)) continue;
+        if (!mask.contains(candidate)) continue;
         if (occupied.contains(candidate) || cells.contains(candidate)) continue;
         next = candidate;
         chosen = option;
@@ -365,25 +417,54 @@ class LevelCatalog {
     Dir dir,
     int cols,
     int rows,
+    Set<Cell> mask,
     Set<Cell> occupied,
   ) {
     var cursor = head.step(dir);
-    while (_inside(cursor, cols, rows)) {
-      if (occupied.contains(cursor)) return false;
+    while (_inBounds(cursor, cols, rows)) {
+      if (mask.contains(cursor) && occupied.contains(cursor)) return false;
       cursor = cursor.step(dir);
     }
     return true;
   }
 
-  static bool _inside(Cell cell, int cols, int rows) =>
+  static bool _inBounds(Cell cell, int cols, int rows) =>
       cell.x >= 0 && cell.y >= 0 && cell.x < cols && cell.y < rows;
 
   static Level _fallback(int index) {
+    final cols = index < 29 ? 7 : 8;
+    final rows = index < 29 ? 7 : 9;
+    final mask = BoardMask.forLevel(index: index, cols: cols, rows: rows);
+    if (index >= 29) {
+      final arrows = <ArrowPiece>[];
+      var id = 0;
+      for (final cell in mask) {
+        if (arrows.length >= 10) break;
+        for (final dir in Dir.values) {
+          final head = cell.step(dir);
+          if (mask.contains(head) &&
+              arrows.every((arrow) => !arrow.cells.contains(cell) && !arrow.cells.contains(head))) {
+            arrows.add(ArrowPiece(id: id, cells: [cell, head], dir: dir));
+            id += 1;
+            break;
+          }
+        }
+      }
+      final shaped = Level(
+        index: index,
+        cols: cols,
+        rows: rows,
+        mask: mask,
+        difficulty: 'Hard',
+        arrows: arrows,
+      );
+      if (arrows.length >= 8 && BoardState(shaped).isSolvable) return shaped;
+    }
     return Level(
       index: index,
       cols: 7,
       rows: 7,
-      difficulty: index < 5 ? 'Easy' : 'Normal',
+      difficulty: index < 6 ? 'Easy' : 'Normal',
       arrows: const [
         ArrowPiece(id: 0, cells: [Cell(1, 0), Cell(0, 0)], dir: Dir.left),
         ArrowPiece(id: 1, cells: [Cell(0, 2), Cell(0, 1)], dir: Dir.up),

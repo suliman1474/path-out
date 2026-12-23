@@ -15,6 +15,14 @@ class LivesSnapshot {
     final left = nextLifeAt!.difference(now);
     return left.isNegative ? Duration.zero : left;
   }
+
+  double refillProgress(DateTime now) {
+    if (isFull) return 1;
+    final left = timeUntilNext(now);
+    if (left == null) return 0;
+    final done = Economy.regen - left;
+    return (done.inMilliseconds / Economy.regen.inMilliseconds).clamp(0.0, 1.0);
+  }
 }
 
 class Economy {
