@@ -23,11 +23,17 @@ class AdService {
   DateTime? _lastFullScreenAt;
   int _clearsSinceAd = 0;
   bool _ready = false;
-  bool _starting = false;
+  Completer<void>? _initCompleter;
+  Future<void>? _rewardedLoad;
+  Future<void>? _interstitialLoad;
 
   Future<void> init() async {
-    if (_ready || _starting) return;
-    _starting = true;
+    if (_ready) return;
+    final existing = _initCompleter;
+    if (existing != null) return existing.future;
+
+    final started = Completer<void>();
+    _initCompleter = started;
     try {
       await MobileAds.instance.initialize();
       _ready = true;
@@ -35,7 +41,8 @@ class AdService {
     } catch (error) {
       debugPrint('Ads init failed: $error');
     } finally {
-      _starting = false;
+      if (!started.isCompleted) started.complete();
+      _initCompleter = null;
     }
   }
 
@@ -44,8 +51,14 @@ class AdService {
     await Future.wait([_loadInterstitial(), _loadRewarded()]);
   }
 
-  Future<void> _loadInterstitial() async {
-    if (!_ready || _interstitial != null) return;
+  Future<void> _loadInterstitial() {
+    if (!_ready || _interstitial != null) return Future.value();
+    return _interstitialLoad ??= _fetchInterstitial().whenComplete(() {
+      _interstitialLoad = null;
+    });
+  }
+
+  Future<void> _fetchInterstitial() async {
     final completer = Completer<void>();
     await InterstitialAd.load(
       adUnitId: _interstitialId,
@@ -53,19 +66,25 @@ class AdService {
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _interstitial = ad;
-          completer.complete();
+          if (!completer.isCompleted) completer.complete();
         },
         onAdFailedToLoad: (error) {
           debugPrint('Interstitial failed: $error');
-          completer.complete();
+          if (!completer.isCompleted) completer.complete();
         },
       ),
     );
     return completer.future;
   }
 
-  Future<void> _loadRewarded() async {
-    if (!_ready || _rewarded != null) return;
+  Future<void> _loadRewarded() {
+    if (!_ready || _rewarded != null) return Future.value();
+    return _rewardedLoad ??= _fetchRewarded().whenComplete(() {
+      _rewardedLoad = null;
+    });
+  }
+
+  Future<void> _fetchRewarded() async {
     final completer = Completer<void>();
     await RewardedAd.load(
       adUnitId: _rewardedId,
@@ -73,11 +92,11 @@ class AdService {
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
           _rewarded = ad;
-          completer.complete();
+          if (!completer.isCompleted) completer.complete();
         },
         onAdFailedToLoad: (error) {
           debugPrint('Rewarded failed: $error');
-          completer.complete();
+          if (!completer.isCompleted) completer.complete();
         },
       ),
     );
@@ -110,12 +129,12 @@ class AdService {
         ad.dispose();
         _lastFullScreenAt = DateTime.now();
         _clearsSinceAd = 0;
-        done.complete();
+        if (!done.isCompleted) done.complete();
         unawaited(_loadInterstitial());
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
-        done.complete();
+        if (!done.isCompleted) done.complete();
         unawaited(_loadInterstitial());
       },
     );
@@ -123,26 +142,35 @@ class AdService {
     await done.future;
   }
 
-  Future<bool> showRewarded() async {
+  Future<RewardedOutcome> showRewarded() async {
     if (!_ready) await init();
     if (_rewarded == null) {
       await _loadRewarded();
     }
+    if (_rewarded == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await _loadRewarded();
+    }
     final ad = _rewarded;
-    if (ad == null) return false;
+    if (ad == null) return RewardedOutcome.unavailable;
     _rewarded = null;
-    final done = Completer<bool>();
+    final done = Completer<RewardedOutcome>();
     var earned = false;
     ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (ad) {
+      onAdDismissedFullScreenContent: (ad) async {
+        // Android can deliver the reward just after dismiss.
+        await Future<void>.delayed(const Duration(milliseconds: 450));
         ad.dispose();
         _lastFullScreenAt = DateTime.now();
-        if (!done.isCompleted) done.complete(earned);
+        if (!done.isCompleted) {
+          done.complete(earned ? RewardedOutcome.earned : RewardedOutcome.dismissed);
+        }
         unawaited(_loadRewarded());
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
+        debugPrint('Rewarded show failed: $error');
         ad.dispose();
-        if (!done.isCompleted) done.complete(false);
+        if (!done.isCompleted) done.complete(RewardedOutcome.unavailable);
         unawaited(_loadRewarded());
       },
     );
@@ -152,3 +180,5 @@ class AdService {
     return done.future;
   }
 }
+
+enum RewardedOutcome { earned, dismissed, unavailable }

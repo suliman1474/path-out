@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -35,13 +37,15 @@ class _GameScreenState extends State<GameScreen> {
   int _lives = Economy.maxLives;
   int _mistakes = 0;
   int? _hintId;
-  int? _exitingId;
+  final Set<int> _exitingIds = {};
   bool _busy = false;
   bool _won = false;
+  bool _finishingWin = false;
   bool _lost = false;
   bool _showHelp = false;
   bool _noLives = false;
   bool _ready = false;
+  bool _watchingAd = false;
 
   int get _starsEarned => Economy.starsForHearts((3 - _mistakes).clamp(1, 3));
 
@@ -93,15 +97,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _saveProgress() async {
-    if (_won) return;
-    final remaining = [
-      for (final id in _board.remaining)
-        if (id != _exitingId) id,
-    ];
-    if (remaining.isEmpty) {
-      await _clearProgress();
-      return;
-    }
+    if (_won || _finishingWin) return;
+    final remaining = _board.remaining.toList();
+    if (remaining.isEmpty) return;
     if (remaining.length == _board.level.arrows.length && _mistakes == 0) {
       await _clearProgress();
       return;
@@ -123,38 +121,49 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _tap(int id) async {
-    if (_busy || _won || _lost || _showHelp || _noLives) return;
+    if (_busy || _won || _lost || _showHelp || _noLives || _finishingWin) return;
     final arrow = _board.level.arrows.firstWhere((item) => item.id == id);
-    if (!_board.remaining.contains(id)) return;
-    setState(() => _busy = true);
+    if (!_board.remaining.contains(id) || _exitingIds.contains(id)) return;
     if (_board.canExit(arrow)) {
       HapticFeedback.selectionClick();
       SoundService.instance.exit();
-      _exitingId = id;
-      await _saveProgress();
-      await _boardKey.currentState?.playExit(id);
       _board.remaining.remove(id);
-      _exitingId = null;
+      _exitingIds.add(id);
       _hintId = null;
-      if (_board.cleared) {
-        await _onWin();
-      } else {
-        await _saveProgress();
-      }
-    } else {
-      SoundService.instance.block();
-      await _boardKey.currentState?.playBlocked(id);
-      final lives = await _store.spendLife();
-      _mistakes += 1;
-      _lives = lives.lives;
-      _noLives = lives.isEmpty;
-      if (_lives <= 0) {
-        _lost = true;
-        SoundService.instance.fail();
-      }
-      await _saveProgress();
+      setState(() {});
+      unawaited(_saveProgress());
+      unawaited(_finishExit(id));
+      return;
     }
+    setState(() => _busy = true);
+    SoundService.instance.block();
+    await _boardKey.currentState?.playBlocked(id);
+    final lives = await _store.spendLife();
+    _mistakes += 1;
+    _lives = lives.lives;
+    _noLives = lives.isEmpty;
+    if (_lives <= 0) {
+      _lost = true;
+      SoundService.instance.fail();
+    }
+    await _saveProgress();
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _finishExit(int id) async {
+    await _boardKey.currentState?.playExit(id);
+    if (!mounted) return;
+    setState(() => _exitingIds.remove(id));
+    if (_board.cleared && _exitingIds.isEmpty) {
+      await _finishWin();
+    }
+  }
+
+  Future<void> _finishWin() async {
+    if (_finishingWin || _won) return;
+    _finishingWin = true;
+    await _onWin();
+    if (mounted) setState(() {});
   }
 
   Future<void> _onWin() async {
@@ -174,9 +183,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _useHint() async {
-    if (_busy || _won || _lost || _showHelp || _noLives) return;
+    if (_won || _lost || _showHelp || _noLives || _watchingAd || _finishingWin) return;
     if (_hints <= 0) {
-      final earned = await AdService.instance.showRewarded();
+      final earned = await _watchRewardedAd();
       if (!earned) return;
     } else {
       _hints = await _store.consumeHint();
@@ -187,8 +196,28 @@ class _GameScreenState extends State<GameScreen> {
     setState(() => _hintId = free.id);
   }
 
+  Future<bool> _watchRewardedAd() async {
+    if (_watchingAd) return false;
+    setState(() => _watchingAd = true);
+    final outcome = await AdService.instance.showRewarded();
+    if (!mounted) return false;
+    setState(() => _watchingAd = false);
+    if (outcome != RewardedOutcome.earned) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome == RewardedOutcome.dismissed
+                ? 'Watch the full ad to get the reward.'
+                : 'Ad is not ready yet. Try again in a moment.',
+          ),
+        ),
+      );
+    }
+    return outcome == RewardedOutcome.earned;
+  }
+
   Future<void> _watchForHeart() async {
-    final earned = await AdService.instance.showRewarded();
+    final earned = await _watchRewardedAd();
     if (!earned || !mounted) return;
     final lives = await _store.grantLife();
     if (!mounted) return;
@@ -200,7 +229,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _watchForLife() async {
-    final earned = await AdService.instance.showRewarded();
+    final earned = await _watchRewardedAd();
     if (!earned || !mounted) return;
     final lives = await _store.grantLife();
     if (!mounted) return;
@@ -222,7 +251,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _restart() async {
-    if (_busy) return;
+    if (_finishingWin) return;
     final lives = await _syncLives();
     if (!mounted) return;
     if (lives.isEmpty) {
@@ -232,15 +261,17 @@ class _GameScreenState extends State<GameScreen> {
       });
       return;
     }
+    _boardKey.currentState?.resetMotion();
     await _clearProgress();
     setState(() {
       _board = BoardState(_level());
       _mistakes = 0;
       _hintId = null;
-      _exitingId = null;
+      _exitingIds.clear();
       _won = false;
       _lost = false;
       _busy = false;
+      _finishingWin = false;
     });
   }
 
@@ -268,14 +299,16 @@ class _GameScreenState extends State<GameScreen> {
     _levelIndex += 1;
     final board = await _restoredBoard();
     if (!mounted) return;
+    _boardKey.currentState?.resetMotion();
     setState(() {
       _board = board.state;
       _mistakes = board.mistakes;
       _hintId = null;
-      _exitingId = null;
+      _exitingIds.clear();
       _won = false;
       _lost = false;
       _busy = false;
+      _finishingWin = false;
       _lives = lives.lives;
       _noLives = false;
     });
@@ -365,7 +398,11 @@ class _GameScreenState extends State<GameScreen> {
                         children: [
                           Expanded(
                             child: GameButton(
-                              label: _hints > 0 ? 'Hint  $_hints' : 'Hint ad',
+                              label: _watchingAd
+                                  ? 'Loading ad'
+                                  : _hints > 0
+                                      ? 'Hint  $_hints'
+                                      : 'Hint ad',
                               icon: Icons.lightbulb_rounded,
                               color: AppColors.gold,
                               shadow: AppColors.goldDark,
@@ -484,7 +521,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(height: 16),
                         GameButton(
-                          label: 'Watch ad',
+                          label: _watchingAd ? 'Loading ad' : 'Watch ad',
                           icon: Icons.favorite_rounded,
                           color: AppColors.coral,
                           shadow: const Color(0xFFB43C30),
@@ -515,7 +552,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(height: 16),
                         GameButton(
-                          label: 'Watch ad',
+                          label: _watchingAd ? 'Loading ad' : 'Watch ad',
                           icon: Icons.favorite_rounded,
                           color: AppColors.coral,
                           shadow: const Color(0xFFB43C30),

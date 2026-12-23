@@ -129,8 +129,20 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _watchForLife() async {
-    final earned = await AdService.instance.showRewarded();
-    if (!earned) return;
+    final outcome = await AdService.instance.showRewarded();
+    if (!mounted) return;
+    if (outcome != RewardedOutcome.earned) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome == RewardedOutcome.dismissed
+                ? 'Watch the full ad to get a life.'
+                : 'Ad is not ready yet. Try again in a moment.',
+          ),
+        ),
+      );
+      return;
+    }
     final lives = await _store.grantLife();
     if (!mounted) return;
     setState(() => _lives = lives);

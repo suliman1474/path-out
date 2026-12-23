@@ -54,15 +54,35 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
 
   Future<void> playExit(int id) async {
     final arrow = widget.board.level.arrows.firstWhere((item) => item.id == id);
+    _exits.remove(id)?.dispose();
     final controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: 700 + (arrow.cells.length - 2) * 80),
     );
     _exits[id] = controller;
-    controller.addListener(() => setState(() {}));
-    await controller.forward();
-    controller.dispose();
-    _exits.remove(id);
+    controller.addListener(() {
+      if (mounted) setState(() {});
+    });
+    try {
+      await controller.forward();
+    } on TickerCanceled {
+      return;
+    }
+    if (_exits[id] == controller) {
+      controller.dispose();
+      _exits.remove(id);
+    }
+  }
+
+  void resetMotion() {
+    for (final controller in _exits.values) {
+      controller.dispose();
+    }
+    _exits.clear();
+    _shake?.dispose();
+    _shake = null;
+    _shakeId = null;
+    if (mounted) setState(() {});
   }
 
   Future<void> playBlocked(int id) async {
@@ -197,6 +217,17 @@ class _BoardPainter extends CustomPainter {
 
     for (final arrow in board.liveArrows) {
       _drawArrow(canvas, arrow);
+    }
+    for (final id in exits.keys) {
+      if (board.remaining.contains(id)) continue;
+      ArrowPiece? leaving;
+      for (final arrow in board.level.arrows) {
+        if (arrow.id == id) {
+          leaving = arrow;
+          break;
+        }
+      }
+      if (leaving != null) _drawArrow(canvas, leaving);
     }
     canvas.restore();
   }
