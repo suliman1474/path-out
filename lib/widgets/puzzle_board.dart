@@ -116,38 +116,40 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
       builder: (context, constraints) {
         final level = widget.board.level;
         final cell = min(
-          constraints.maxWidth / (level.cols + 1.6),
-          constraints.maxHeight / (level.rows + 1.6),
+          constraints.maxWidth / (level.cols + 0.72),
+          constraints.maxHeight / (level.rows + 0.72),
         );
-        final pad = cell * 1.15;
         final boardWidth = cell * level.cols;
         final boardHeight = cell * level.rows;
-        return Center(
-          child: GestureDetector(
-            onTapDown: (details) {
-              final local = details.localPosition - Offset(pad, pad);
-              if (local.dx < 0 || local.dy < 0) return;
-              final x = (local.dx / cell).floor();
-              final y = (local.dy / cell).floor();
-              final arrow = widget.board.arrowAt(Cell(x, y));
-              if (arrow != null) widget.onTapArrow(arrow.id);
-            },
-            child: ClipRect(
-              child: CustomPaint(
-                size: Size(boardWidth + pad * 2, boardHeight + pad * 2),
-                painter: _BoardPainter(
-                  board: widget.board,
-                  cell: cell,
-                  pad: pad,
-                  hintId: widget.hintId,
-                  pulse: _pulse.value,
-                  exits: {
-                    for (final entry in _exits.entries)
-                      entry.key: Curves.easeInOutCubic.transform(entry.value.value),
-                  },
-                  shakeId: _shakeId,
-                  shake: _shake?.value ?? 0,
-                ),
+        final origin = Offset(
+          (constraints.maxWidth - boardWidth) / 2,
+          (constraints.maxHeight - boardHeight) / 2,
+        );
+        return GestureDetector(
+          onTapDown: (details) {
+            final local = details.localPosition - origin;
+            if (local.dx < 0 || local.dy < 0) return;
+            final x = (local.dx / cell).floor();
+            final y = (local.dy / cell).floor();
+            if (x >= level.cols || y >= level.rows) return;
+            final arrow = widget.board.arrowAt(Cell(x, y));
+            if (arrow != null) widget.onTapArrow(arrow.id);
+          },
+          child: ClipRect(
+            child: CustomPaint(
+              size: Size(constraints.maxWidth, constraints.maxHeight),
+              painter: _BoardPainter(
+                board: widget.board,
+                cell: cell,
+                origin: origin,
+                hintId: widget.hintId,
+                pulse: _pulse.value,
+                exits: {
+                  for (final entry in _exits.entries)
+                    entry.key: Curves.easeInOutCubic.transform(entry.value.value),
+                },
+                shakeId: _shakeId,
+                shake: _shake?.value ?? 0,
               ),
             ),
           ),
@@ -161,7 +163,7 @@ class _BoardPainter extends CustomPainter {
   _BoardPainter({
     required this.board,
     required this.cell,
-    required this.pad,
+    required this.origin,
     required this.hintId,
     required this.pulse,
     required this.exits,
@@ -171,7 +173,7 @@ class _BoardPainter extends CustomPainter {
 
   final BoardState board;
   final double cell;
-  final double pad;
+  final Offset origin;
   final int? hintId;
   final double pulse;
   final Map<int, double> exits;
@@ -180,39 +182,20 @@ class _BoardPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final boardSize = Size(cell * board.level.cols, cell * board.level.rows);
     canvas.save();
-    canvas.translate(pad, pad);
+    canvas.translate(origin.dx, origin.dy);
 
     if (board.level.isShaped) {
       _drawShapedBoard(canvas);
     } else {
-      final rrect = RRect.fromRectAndRadius(
-        Offset.zero & boardSize,
-        const Radius.circular(28),
-      );
-      canvas.drawRRect(
-        rrect.shift(const Offset(0, 6)),
-        Paint()..color = const Color(0x22000000),
-      );
-      canvas.drawRRect(rrect, Paint()..color = AppColors.card);
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..color = const Color(0xFFE7D3B0)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
-      );
-
-      canvas.save();
-      canvas.clipRRect(rrect);
-      final dot = Paint()..color = const Color(0xFFD9CBB8);
-      for (var y = 0; y < board.level.rows; y++) {
-        for (var x = 0; x < board.level.cols; x++) {
-          canvas.drawCircle(Offset((x + 0.5) * cell, (y + 0.5) * cell), 2.2, dot);
+      final dot = Paint()..color = AppColors.navy.withValues(alpha: 0.28);
+      final startX = -origin.dx;
+      final startY = -origin.dy;
+      for (var y = startY; y < size.height - origin.dy; y += cell * 0.72) {
+        for (var x = startX; x < size.width - origin.dx; x += cell * 0.72) {
+          canvas.drawCircle(Offset(x + cell * 0.36, y + cell * 0.36), 2.4, dot);
         }
       }
-      canvas.restore();
     }
 
     for (final arrow in board.liveArrows) {
@@ -235,11 +218,11 @@ class _BoardPainter extends CustomPainter {
   void _drawShapedBoard(Canvas canvas) {
     final fill = Paint()..color = AppColors.card;
     final edge = Paint()
-      ..color = const Color(0xFFE7D3B0)
+      ..color = AppColors.navy
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4;
     final shadow = Paint()..color = const Color(0x22000000);
-    final dot = Paint()..color = const Color(0xFFD9CBB8);
+    final dot = Paint()..color = AppColors.navy.withValues(alpha: 0.28);
     final radius = Radius.circular(cell * 0.28);
     for (final cellPos in board.level.mask) {
       final rect = Rect.fromLTWH(cellPos.x * cell + 0.6, cellPos.y * cell + 0.6, cell - 1.2, cell - 1.2);
@@ -258,8 +241,8 @@ class _BoardPainter extends CustomPainter {
     final color = blocked
         ? AppColors.coral
         : hinted
-            ? AppColors.teal
-            : AppColors.ink;
+            ? AppColors.goldDark
+            : AppColors.navy;
 
     late final Path path;
     late final Offset head;
@@ -309,7 +292,7 @@ class _BoardPainter extends CustomPainter {
       Paint()
         ..color = Colors.black.withValues(alpha: 0.10 * fade)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = cell * 0.22
+        ..strokeWidth = cell * 0.34
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -318,7 +301,7 @@ class _BoardPainter extends CustomPainter {
       Paint()
         ..color = color.withValues(alpha: fade)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = cell * 0.20
+        ..strokeWidth = cell * 0.32
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -326,9 +309,9 @@ class _BoardPainter extends CustomPainter {
     final dir = heading.distance == 0
         ? Offset(arrow.dir.dx.toDouble(), arrow.dir.dy.toDouble())
         : heading / heading.distance;
-    final tip = head + dir * cell * 0.30;
-    final left = head + Offset(-dir.dy, dir.dx) * cell * 0.17 - dir * cell * 0.04;
-    final right = head + Offset(dir.dy, -dir.dx) * cell * 0.17 - dir * cell * 0.04;
+    final tip = head + dir * cell * 0.36;
+    final left = head + Offset(-dir.dy, dir.dx) * cell * 0.22 - dir * cell * 0.04;
+    final right = head + Offset(dir.dy, -dir.dx) * cell * 0.22 - dir * cell * 0.04;
     canvas.drawPath(
       Path()
         ..moveTo(tip.dx, tip.dy)
@@ -343,7 +326,7 @@ class _BoardPainter extends CustomPainter {
         head,
         cell * (0.30 + pulse * 0.08),
         Paint()
-          ..color = AppColors.teal.withValues(alpha: 0.14 + pulse * 0.10)
+          ..color = AppColors.gold.withValues(alpha: 0.18 + pulse * 0.10)
           ..style = PaintingStyle.fill,
       );
     }

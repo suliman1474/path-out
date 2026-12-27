@@ -11,13 +11,44 @@ void main() {
     await tester.pumpWidget(const PathOutApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
-    expect(find.text('Path Out'), findsOneWidget);
-    expect(find.text('Start level 1'), findsOneWidget);
-    expect(find.text('Play daily board'), findsOneWidget);
-    expect(find.text('Daily board'), findsOneWidget);
-    expect(find.text('A new board every day'), findsOneWidget);
-    expect(find.text('0 / 200'), findsOneWidget);
-    expect(find.text('First Paths'), findsOneWidget);
+    expect(find.text('PATH'), findsOneWidget);
+    expect(find.text('OUT'), findsOneWidget);
+    expect(find.text('START VOYAGE'), findsOneWidget);
+    expect(find.text('DAILY TIDE'), findsOneWidget);
+    expect(find.text('Chart your course.'), findsOneWidget);
+  });
+
+  testWidgets('start voyage opens the first chapter map', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PathOutApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('START VOYAGE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('FIRST PATHS'), findsOneWidget);
+    expect(find.text('CHAPTER 1'), findsOneWidget);
+    expect(find.text('PREV'), findsOneWidget);
+    expect(find.text('NEXT'), findsOneWidget);
+    expect(find.text('CHAPTERS'), findsOneWidget);
+    expect(find.text('HOME'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+  });
+
+  testWidgets('continue opens the chapter of the latest unlocked level', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'path_out_unlocked': 10,
+    });
+    await tester.pumpWidget(const PathOutApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('CONTINUE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('CROSSINGS'), findsOneWidget);
+    expect(find.text('CHAPTER 2'), findsOneWidget);
+    expect(find.text('FIRST PATHS'), findsNothing);
+    expect(find.text('11'), findsOneWidget);
   });
 
   testWidgets('home screen stays intact on a narrow phone', (tester) async {
@@ -30,8 +61,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.takeException(), isNull);
-    expect(find.text('Path Out'), findsOneWidget);
-    expect(find.text('Start level 1'), findsOneWidget);
-    expect(find.text('Play daily board'), findsOneWidget);
+    expect(find.text('PATH'), findsOneWidget);
+    expect(find.text('START VOYAGE'), findsOneWidget);
+    expect(find.text('DAILY TIDE'), findsOneWidget);
   });
 }

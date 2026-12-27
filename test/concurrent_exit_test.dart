@@ -27,7 +27,7 @@ void main() {
       await tester.tap(find.text('Got it'));
       await tester.pump();
     }
-    expect(find.textContaining('8 left'), findsOneWidget);
+    expect(find.textContaining('8 LEFT'), findsOneWidget);
 
     final level = LevelCatalog.byIndex(0);
     final board = BoardState(level);
@@ -38,14 +38,14 @@ void main() {
     await tester.tapAt(_cellCenter(tester, level, free[1].head));
     await tester.pump();
 
-    expect(find.textContaining('6 left'), findsOneWidget);
+    expect(find.textContaining('6 LEFT'), findsOneWidget);
     expect(find.text('Level clear'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.textContaining('6 left'), findsOneWidget);
+    expect(find.textContaining('6 LEFT'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 900));
-    expect(find.textContaining('6 left'), findsOneWidget);
+    expect(find.textContaining('6 LEFT'), findsOneWidget);
     expect(find.text('Level clear'), findsNothing);
   });
 }
@@ -53,15 +53,14 @@ void main() {
 Offset _cellCenter(WidgetTester tester, Level level, Cell cell) {
   final box = tester.getRect(find.byType(PuzzleBoard));
   final cellSize = min(
-    box.width / (level.cols + 1.6),
-    box.height / (level.rows + 1.6),
+    box.width / (level.cols + 0.72),
+    box.height / (level.rows + 0.72),
   );
-  final pad = cellSize * 1.15;
-  final paintWidth = cellSize * level.cols + pad * 2;
-  final paintHeight = cellSize * level.rows + pad * 2;
+  final boardWidth = cellSize * level.cols;
+  final boardHeight = cellSize * level.rows;
   final origin = Offset(
-    box.left + (box.width - paintWidth) / 2,
-    box.top + (box.height - paintHeight) / 2,
+    box.left + (box.width - boardWidth) / 2,
+    box.top + (box.height - boardHeight) / 2,
   );
-  return origin + Offset(pad + (cell.x + 0.5) * cellSize, pad + (cell.y + 0.5) * cellSize);
+  return origin + Offset((cell.x + 0.5) * cellSize, (cell.y + 0.5) * cellSize);
 }

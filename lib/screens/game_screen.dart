@@ -13,6 +13,7 @@ import '../services/sound_service.dart';
 import '../ui/app_theme.dart';
 import '../widgets/game_chrome.dart';
 import '../widgets/puzzle_board.dart';
+import '../widgets/tide_chart.dart';
 
 class GameScreen extends StatefulWidget {
   const GameScreen({
@@ -362,10 +363,7 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.daily ? 'Daily board' : 'Level ${_levelIndex + 1}';
-    final chapter = widget.daily
-        ? (_dailyStreak > 0 ? 'Today only  ·  streak $_dailyStreak' : 'Today only')
-        : LevelCatalog.chapterName(_levelIndex);
+    final title = widget.daily ? 'Daily Tide' : 'Level ${_levelIndex + 1}';
     final wait = _lifeClock.timeUntilNext(DateTime.now());
     final waitText = wait == null ? null : Economy.formatWait(wait);
     return PopScope(
@@ -375,105 +373,106 @@ class _GameScreenState extends State<GameScreen> {
         await _leave();
       },
       child: Scaffold(
+        backgroundColor: AppColors.parchment,
         body: GameBackdrop(
-          child: SafeArea(
-            child: !_ready
-                ? const Center(child: CircularProgressIndicator())
-                : Stack(
+          child: !_ready
+              ? const Center(child: CircularProgressIndicator())
+              : Stack(
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    MediaQuery.sizeOf(context).width < 380 ? 10 : 14,
-                    8,
-                    MediaQuery.sizeOf(context).width < 380 ? 10 : 14,
-                    14,
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          _RoundIconButton(
-                            icon: Icons.arrow_back_rounded,
-                            onTap: _leave,
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                FittedBox(
+                Column(
+                  children: [
+                    ColoredBox(
+                      color: AppColors.navy,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 14, 10),
+                          child: Row(
+                            children: [
+                              _RoundIconButton(
+                                icon: Icons.arrow_back_rounded,
+                                onTap: _leave,
+                              ),
+                              Expanded(
+                                child: FittedBox(
                                   fit: BoxFit.scaleDown,
-                                  child: Text(title, style: gameTitle(size: 28)),
-                                ),
-                                Text(
-                                  '$chapter  ·  ${_board.remaining.length} left',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: AppColors.muted,
-                                    fontWeight: FontWeight.w800,
+                                  child: Text(
+                                    title.toUpperCase(),
+                                    style: gameTitle(size: 28, color: AppColors.parchment),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                          Row(
-                            children: List.generate(3, (index) {
-                              final alive = index < _lives;
-                              return Padding(
-                                padding: const EdgeInsets.only(left: 2),
-                                child: AnimatedScale(
-                                  scale: alive ? 1 : 0.82,
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: Curves.easeOutBack,
-                                  child: Icon(
-                                    alive ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                    color: alive ? AppColors.heart : AppColors.line,
-                                    size: 26,
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  LifeHearts(lives: _lives, light: true, size: 24),
+                                  Text(
+                                    '${_board.remaining.length} LEFT',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: chartCaption(size: 13, color: AppColors.gold),
                                   ),
-                                ),
-                              );
-                            }),
+                                ],
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Expanded(
-                        child: PuzzleBoard(
-                          key: _boardKey,
-                          board: _board,
-                          hintId: _hintId,
-                          onTapArrow: _tap,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: GameButton(
-                              label: _watchingAd
-                                  ? 'Loading ad'
-                                  : _hints > 0
-                                      ? 'Hint  $_hints'
-                                      : 'Hint ad',
-                              icon: Icons.lightbulb_rounded,
-                              color: AppColors.gold,
-                              shadow: AppColors.goldDark,
-                              foreground: AppColors.ink,
-                              onTap: _useHint,
-                            ),
+                    ),
+                    Expanded(
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            MediaQuery.sizeOf(context).width < 380 ? 12 : 16,
+                            10,
+                            MediaQuery.sizeOf(context).width < 380 ? 12 : 16,
+                            16,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: GameButton(
-                              label: 'Restart',
-                              icon: Icons.refresh_rounded,
-                              color: AppColors.teal,
-                              shadow: AppColors.tealDark,
-                              onTap: _restart,
-                            ),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: PuzzleBoard(
+                                  key: _boardKey,
+                                  board: _board,
+                                  hintId: _hintId,
+                                  onTapArrow: _tap,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: GameButton(
+                                      label: _watchingAd
+                                          ? 'LOADING'
+                                          : _hints > 0
+                                              ? 'HINT'
+                                              : 'HINT AD',
+                                      icon: Icons.lightbulb_outline_rounded,
+                                      color: AppColors.parchment,
+                                      shadow: AppColors.goldDark,
+                                      foreground: AppColors.navy,
+                                      onTap: _useHint,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: GameButton(
+                                      label: 'RESTART',
+                                      icon: Icons.refresh_rounded,
+                                      color: AppColors.navy,
+                                      shadow: AppColors.navyDeep,
+                                      onTap: _restart,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 if (_showHelp)
                   _GameMessage(
@@ -620,7 +619,6 @@ class _GameScreenState extends State<GameScreen> {
                   ),
               ],
             ),
-          ),
         ),
       ),
     );
@@ -677,13 +675,10 @@ class _RoundIconButton extends StatelessWidget {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: AppColors.card,
+          color: Colors.transparent,
           shape: BoxShape.circle,
-          boxShadow: const [
-            BoxShadow(color: Color(0xFFD9C4A4), offset: Offset(0, 3)),
-          ],
         ),
-        child: Icon(icon, color: AppColors.ink),
+        child: Icon(icon, color: AppColors.gold),
       ),
     );
   }

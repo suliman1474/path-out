@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Path Out theme ideas</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", Calibri, sans-serif; color: #1c2430; background: #fff; }
+    .page { page-break-after: always; }
+    .page:last-child { page-break-after: auto; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    h2 { margin: 0 0 4px; font-size: 22px; }
+    p { margin: 0 0 8px; line-height: 1.4; }
+    .lead { color: #3d4a5c; max-width: 980px; }
+    .swatches { display: flex; gap: 8px; margin: 6px 0 10px; }
+    .swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.12); }
+    .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .label { text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #5b6775; margin-bottom: 5px; }
+    .phone {
+      height: 128mm;
+      width: calc(128mm * 9 / 17.4);
+      margin: 0 auto;
+      border-radius: 26px;
+      overflow: hidden;
+      position: relative;
+      border: 3px solid #171b22;
+      background: #111;
+    }
+    .screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
+    .status { display: flex; justify-content: space-between; padding: 7px 12px 0; font-size: 9px; font-weight: 700; opacity: .65; }
+    .top { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 0; }
+    .mark { width: 28px; height: 28px; }
+    .hearts { display: flex; gap: 4px; }
+    .hearts i { width: 11px; height: 11px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: block; }
+    .hero { text-align: center; margin-top: 34px; }
+    .hero h3 { margin: 0; font-size: 42px; line-height: .86; letter-spacing: .5px; font-weight: 800; }
+    .sub { margin-top: 8px; font-size: 12px; font-weight: 700; }
+    .btn {
+      margin: 9px 24px 0; height: 38px; border-radius: 20px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; letter-spacing: .04em;
+    }
+    .privacy { text-align: center; margin-top: 7px; font-size: 10px; opacity: .6; }
+    .grow { flex: 1; }
+    .foot { height: 52px; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; justify-items: center; }
+    .foot b { width: 18px; height: 18px; display: block; border-radius: 3px; }
+    .map-head { text-align: center; padding-top: 4px; }
+    .map-head strong { display: block; font-size: 20px; letter-spacing: .04em; }
+    .map-head span { font-size: 10px; font-weight: 800; letter-spacing: .14em; }
+    .nav { display: flex; gap: 6px; padding: 8px 10px; }
+    .chip { flex: 1; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; }
+    .map-body { position: relative; flex: 1; }
+    .map-body svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .node {
+      position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+      border-radius: 46% 54% 50% 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800;
+    }
+    .board-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+    .back { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+    .lvl { flex: 1; text-align: center; font-size: 15px; font-weight: 800; letter-spacing: .05em; }
+    .left { font-size: 9px; font-weight: 800; text-align: right; }
+    .field { flex: 1; position: relative; margin: 0; }
+    .dots {
+      position: absolute; inset: 0;
+      background-image: radial-gradient(circle, currentColor 1.15px, transparent 1.25px);
+      background-size: 20px 20px; opacity: .3;
+    }
+    .arrows { position: absolute; inset: 16px 14px 48px; width: calc(100% - 28px); height: calc(100% - 64px); }
+    .timer { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 10px 10px; }
+    .actions .btn { margin: 0; height: 36px; }
+
+    .tide .screen { background: #f3e6c8; color: #16324f; }
+    .tide .hearts i { background: #e25b4a; }
+    .tide .btn.primary { background: #16324f; color: #f3e6c8; }
+    .tide .btn.ghost { border: 2px solid #c4a06a; color: #16324f; }
+    .tide .foot { background: #16324f; }
+    .tide .foot b { background: #d4a24a; }
+    .tide .chip { background: #efe0bc; color: #16324f; }
+    .tide .chip.on { background: #16324f; color: #f3e6c8; }
+    .tide .node { background: #16324f; color: #f3e6c8; }
+    .tide .node.lock { background: #f7eed8; color: #16324f; box-shadow: inset 0 0 0 2px #16324f; }
+    .tide .board-bar { background: #16324f; color: #f3e6c8; }
+    .tide .back { background: #f3e6c8; color: #16324f; }
+    .tide .left { color: #d4a24a; }
+    .tide .field { color: #8aa0b3; }
+    .tide .timer { background: #e7d7b0; }
+
+    .ink .screen { background: #f6f1e6; color: #1b1b1b; }
+    .ink .hearts i { background: #8d1e16; }
+    .ink .btn.primary { background: #1b1b1b; color: #f6f1e6; }
+    .ink .btn.ghost { border: 1.5px solid #1b1b1b; }
+    .ink .foot { background: #efe6d4; }
+    .ink .foot b { background: #8d1e16; }
+    .ink .chip { background: #fffdf8; box-shadow: inset 0 0 0 1px #1b1b1b; }
+    .ink .chip.on { background: #8d1e16; color: #fff; box-shadow: none; }
+    .ink .node { background: #1b1b1b; color: #f6f1e6; }
+    .ink .node.lock { background: #fffdf8; color: #1b1b1b; box-shadow: inset 0 0 0 1.5px #1b1b1b; }
+    .ink .board-bar { background: #1b1b1b; color: #f6f1e6; }
+    .ink .back { background: #f6f1e6; color: #1b1b1b; }
+    .ink .field { color: #b7aa93; background: #fbf7ef; }
+    .ink .timer { background: #efe6d4; }
+
+    .harbor .screen { background: #102033; color: #e7eef5; }
+    .harbor .hearts i { background: #e0b15a; }
+    .harbor .btn.primary { background: #e0b15a; color: #102033; }
+    .harbor .btn.ghost { border: 1.5px solid #7f97ad; color: #e7eef5; }
+    .harbor .foot { background: #0b1826; }
+    .harbor .foot b { background: #e0b15a; }
+    .harbor .chip { background: #1b3148; color: #d5e2ee; }
+    .harbor .chip.on { background: #e0b15a; color: #102033; }
+    .harbor .node { background: #e0b15a; color: #102033; }
+    .harbor .node.lock { background: #1b3148; color: #d5e2ee; box-shadow: inset 0 0 0 1.5px #7f97ad; }
+    .harbor .board-bar { background: #0b1826; color: #e7eef5; }
+    .harbor .back { background: #1b3148; color: #e0b15a; }
+    .harbor .left { color: #e0b15a; }
+    .harbor .field { color: #6f8aa3; background: #13283c; }
+    .harbor .timer { background: #0b1826; }
+
+    .copper .screen { background: #241c16; color: #f0e2c8; }
+    .copper .hearts i { background: #c4a46a; }
+    .copper .btn.primary { background: #c4a46a; color: #241c16; }
+    .copper .btn.ghost { border: 1.5px solid #8d7350; color: #f0e2c8; }
+    .copper .foot { background: #1a140f; }
+    .copper .foot b { background: #c4a46a; }
+    .copper .chip { background: #34281f; color: #f0e2c8; }
+    .copper .chip.on { background: #c4a46a; color: #241c16; }
+    .copper .node { background: #c4a46a; color: #241c16; }
+    .copper .node.lock { background: #34281f; color: #f0e2c8; box-shadow: inset 0 0 0 1.5px #8d7350; }
+    .copper .board-bar { background: #1a140f; color: #f0e2c8; }
+    .copper .back { background: #34281f; color: #c4a46a; }
+    .copper .left { color: #c4a46a; }
+    .copper .field { color: #8d7350; background: #2c231c; }
+    .copper .timer { background: #1a140f; }
+
+    .alpine .screen { background: #e8eef2; color: #1d332b; }
+    .alpine .hearts i { background: #b23a3a; }
+    .alpine .btn.primary { background: #1d332b; color: #f4f8fa; }
+    .alpine .btn.ghost { background: #f7fbfc; border: 1.5px solid #9aafb8; }
+    .alpine .foot { background: #d5e0e6; }
+    .alpine .foot b { background: #1d332b; }
+    .alpine .chip { background: #f7fbfc; box-shadow: inset 0 0 0 1px #9aafb8; }
+    .alpine .chip.on { background: #1d332b; color: #f4f8fa; box-shadow: none; }
+    .alpine .node { background: #1d332b; color: #f4f8fa; }
+    .alpine .node.lock { background: #f7fbfc; color: #1d332b; box-shadow: inset 0 0 0 1.5px #1d332b; }
+    .alpine .board-bar { background: #1d332b; color: #f4f8fa; }
+    .alpine .back { background: #f4f8fa; color: #1d332b; }
+    .alpine .field { color: #9aafb8; background: #f4f8fa; }
+    .alpine .timer { background: #d5e0e6; }
+
+    .lantern .screen { background: #1a1422; color: #f6e7c8; }
+    .lantern .hearts i { background: #e39a45; }
+    .lantern .btn.primary { background: #e39a45; color: #1a1422; }
+    .lantern .btn.ghost { border: 1.5px solid #8a6a4a; color: #f6e7c8; }
+    .lantern .foot { background: #120e18; }
+    .lantern .foot b { background: #e39a45; }
+    .lantern .chip { background: #2a2133; color: #f6e7c8; }
+    .lantern .chip.on { background: #e39a45; color: #1a1422; }
+    .lantern .node { background: #e39a45; color: #1a1422; }
+    .lantern .node.lock { background: #2a2133; color: #f6e7c8; box-shadow: inset 0 0 0 1.5px #8a6a4a; }
+    .lantern .board-bar { background: #120e18; color: #f6e7c8; }
+    .lantern .back { background: #2a2133; color: #e39a45; }
+    .lantern .left { color: #e39a45; }
+    .lantern .field { color: #8a6a4a; background: #21182b; }
+    .lantern .timer { background: #120e18; }
+  </style>
+</head>
+<body><section class="page tide">
+    <h2>1. Tide Chart</h2>
+    <p class="lead">This is the current look, kept as a baseline. Parchment field, navy arrows, gold rope. A small boat crosses the bottom of the board. When it leaves the chart, time is up.</p>
+    <div class="swatches"><div class="swatch" style="background:#f3e6c8"></div><div class="swatch" style="background:#16324f"></div><div class="swatch" style="background:#d4a24a"></div><div class="swatch" style="background:#e25b4a"></div></div>
+    <div class="row">
+      <div><div class="label">Home</div><div class="phone"><div class="screen">
+        <div class="status"><span>9:41</span><span>100%</span></div>
+        <div class="top"><svg class="mark" viewBox="0 0 32 32"><circle cx="16" cy="16" r="3" fill="#16324f"/><path d="M16 3v26M3 16h26M7 7l18 18M25 7L7 25" stroke="#16324f" stroke-width="1.6"/></svg><div class="hearts"><i></i><i></i><i></i></div></div>
+        <div class="hero"><h3>PATH<br>OUT</h3><div class="sub">Chart your course.</div></div>
+        <div class="btn primary">START VOYAGE</div><div class="btn ghost">DAILY TIDE</div><div class="privacy">Privacy</div>
+        <div class="grow"></div><div class="foot"><b></b><b></b><b></b></div>
+      </div></div></div>
+      <div><div class="label">Chapter map</div><div class="phone"><div class="screen">
+        <div class="status"><span>9:41</span><span>100%</span></div>
+        <div class="top"><div class="chip" style="flex:0 0 62px">HOME</div></div>
+        <div class="map-head"><strong>FIRST PATHS</strong><span>CHAPTER 1</span></div>
+        <div class="nav"><div class="chip">PREV</div><div class="chip on">CHAPTERS</div><div class="chip">NEXT</div></div>
+        <div class="map-body">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M22 84 L16 64 L26 44 L50 24 L74 44 L84 64 L76 84 L54 74 L36 86 L42 58" fill="none" stroke="#16324f" stroke-width="1.2" stroke-dasharray="2 2" opacity=".55"/></svg>
+          <div class="node" style="left:22%;top:84%">1</div><div class="node" style="left:16%;top:64%">2</div><div class="node" style="left:26%;top:44%">3</div><div class="node" style="left:50%;top:24%">4</div>
+          <div class="node lock" style="left:74%;top:44%">5</div><div class="node lock" style="left:84%;top:64%">6</div><div class="node lock" style="left:76%;top:84%">7</div><div class="node lock" style="left:54%;top:74%">8</div>
+          <div class="node lock" style="left:36%;top:86%">9</div><div class="node lock" style="left:42%;top:58%">10</div>
+        </div>
+      </div></div></div>
+      <div><div class="label">Board</div><div class="phone"><div class="screen">
+        <div class="board-bar"><div class="back">←</div><div class="lvl">LEVEL 8</div><div><div class="hearts"><i></i><i></i><i></i></div><div class="left">8 LEFT</div></div></div>
+        <div class="field"><div class="dots"></div>
+          <svg class="arrows" viewBox="0 0 220 280"><path d="M36 70h96" stroke="#16324f" stroke-width="10" stroke-linecap="round"/><path d="M36 70l16-11v22z" fill="#16324f"/><path d="M168 128H92" stroke="#16324f" stroke-width="10" stroke-linecap="round"/><path d="M168 128l-16-11v22z" fill="#16324f"/><path d="M62 210V128" stroke="#16324f" stroke-width="10" stroke-linecap="round"/><path d="M62 128l-11 16h22z" fill="#16324f"/><path d="M176 214H108" stroke="#16324f" stroke-width="10" stroke-linecap="round"/><path d="M176 214l-16-11v22z" fill="#16324f"/></svg>
+          <div class="timer"><svg viewBox="0 0 180 40" width="100%" height="40"><path d="M18 24h28l-4 8H22z" fill="#16324f"/><path d="M30 24V12l14 12z" fill="#d4a24a"/></svg></div>
+        </div>
+        <div class="actions"><div class="btn ghost">HINT</div><div class="btn primary">RESTART</div></div>
+      </div></div></div>
+    </div>
+  </section></body></html>
