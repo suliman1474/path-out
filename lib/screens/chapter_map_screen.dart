@@ -215,9 +215,8 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
     final title = LevelCatalog.chapterName(_chapterStart).toUpperCase();
     final currentIndex = _unlocked.clamp(0, LevelCatalog.count - 1);
     return ChartScaffold(
-      child: CustomPaint(
-        painter: const ChartPaperPainter(waves: true),
-        child: _loading
+      wash: OceanWash.map,
+      child: _loading
             ? const Center(child: CircularProgressIndicator(color: AppColors.navy))
             : SafeArea(
                 child: Padding(
@@ -232,7 +231,13 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(title, style: gameTitle(size: 40), textAlign: TextAlign.center),
+                      Text(
+                        title,
+                        style: gameTitle(size: 40).copyWith(
+                          shadows: const [Shadow(color: Color(0xCCF3E6C8), offset: Offset(0, 1))],
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
                       const SizedBox(height: 4),
                       ChapterWaveLabel(text: 'CHAPTER ${_chapter + 1}'),
                       const SizedBox(height: 12),
@@ -299,7 +304,6 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
                   ),
                 ),
               ),
-      ),
     );
   }
 }

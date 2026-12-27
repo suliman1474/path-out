@@ -5,19 +5,84 @@ import 'package:flutter/material.dart';
 import '../game/economy.dart';
 import '../ui/app_theme.dart';
 
-class ChartScaffold extends StatelessWidget {
-  const ChartScaffold({super.key, required this.child});
+class OceanScene extends StatelessWidget {
+  const OceanScene({
+    super.key,
+    required this.child,
+    this.wash = OceanWash.home,
+  });
 
   final Widget child;
+  final OceanWash wash;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          'assets/images/ocean_boat_bg.jpg',
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          filterQuality: FilterQuality.high,
+        ),
+        if (wash != OceanWash.none)
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: wash.gradient),
+          ),
+        child,
+      ],
+    );
+  }
+}
+
+enum OceanWash { none, home, map }
+
+extension on OceanWash {
+  LinearGradient get gradient {
+    switch (this) {
+      case OceanWash.home:
+        return const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0x8CF3E6C8),
+            Color(0x2EF3E6C8),
+            Color(0x1412384F),
+          ],
+          stops: [0, 0.42, 1],
+        );
+      case OceanWash.map:
+        return const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xB8F3E6C8),
+            Color(0x73F3E6C8),
+            Color(0x8CF3E6C8),
+          ],
+        );
+      case OceanWash.none:
+        return const LinearGradient(colors: [Colors.transparent, Colors.transparent]);
+    }
+  }
+}
+
+class ChartScaffold extends StatelessWidget {
+  const ChartScaffold({
+    super.key,
+    required this.child,
+    this.wash = OceanWash.home,
+  });
+
+  final Widget child;
+  final OceanWash wash;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.parchment,
-      body: CustomPaint(
-        painter: const ChartPaperPainter(),
-        child: child,
-      ),
+      backgroundColor: const Color(0xFF12384F),
+      body: OceanScene(wash: wash, child: child),
     );
   }
 }
@@ -184,7 +249,7 @@ class _ChartButtonState extends State<ChartButton> {
 
   @override
   Widget build(BuildContext context) {
-    final fill = widget.primary ? AppColors.navy : AppColors.parchment;
+    final fill = widget.primary ? AppColors.navy : const Color(0xD1F3E6C8);
     final ink = widget.primary ? AppColors.parchment : AppColors.navy;
     return GestureDetector(
       onTapDown: (_) => setState(() => _down = true),
@@ -195,40 +260,36 @@ class _ChartButtonState extends State<ChartButton> {
         duration: const Duration(milliseconds: 80),
         transform: Matrix4.translationValues(0, _down ? 2 : 0, 0),
         width: double.infinity,
+        height: 56,
         decoration: BoxDecoration(
+          color: fill,
           borderRadius: BorderRadius.circular(28),
+          border: widget.primary ? null : Border.all(color: AppColors.rope, width: 2),
           boxShadow: [
             BoxShadow(
-              color: AppColors.goldDark.withValues(alpha: 0.45),
+              color: AppColors.navyDeep.withValues(alpha: 0.28),
               offset: Offset(0, _down ? 1 : 3),
+              blurRadius: 0,
             ),
           ],
         ),
-        child: CustomPaint(
-          foregroundPainter: const RopeBorderPainter(radius: 26),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(28),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.icon != null) ...[
-                    Icon(widget.icon, color: ink, size: 22),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(
-                    widget.label,
-                    style: gameTitle(size: 22, color: ink).copyWith(letterSpacing: 1.1),
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icon != null) ...[
+                  Icon(widget.icon, color: ink, size: 22),
+                  const SizedBox(width: 8),
                 ],
-              ),
+                Text(
+                  widget.label,
+                  style: gameTitle(size: 20, color: ink).copyWith(letterSpacing: 1.1),
+                ),
+              ],
             ),
           ),
         ),

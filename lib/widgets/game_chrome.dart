@@ -10,10 +10,7 @@ class GameBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: const ChartPaperPainter(),
-      child: child,
-    );
+    return OceanScene(wash: OceanWash.none, child: child);
   }
 }
 

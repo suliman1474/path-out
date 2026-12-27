@@ -14,6 +14,7 @@ import '../ui/app_theme.dart';
 import '../widgets/game_chrome.dart';
 import '../widgets/puzzle_board.dart';
 import '../widgets/tide_chart.dart';
+import '../widgets/voyage_timer.dart';
 
 class GameScreen extends StatefulWidget {
   const GameScreen({
@@ -29,7 +30,7 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final _store = ProgressStore();
   final _boardKey = GlobalKey<PuzzleBoardState>();
 
@@ -48,9 +49,11 @@ class _GameScreenState extends State<GameScreen> {
   bool _noLives = false;
   bool _ready = false;
   bool _watchingAd = false;
+  bool _timedOut = false;
   int _dailyStreak = 0;
   LivesSnapshot _lifeClock = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
   Timer? _lifeTicker;
+  AnimationController? _voyageTimer;
 
   int get _starsEarned => Economy.starsForHearts((3 - _mistakes).clamp(1, 3));
 
@@ -65,6 +68,8 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _lifeTicker?.cancel();
+    _voyageTimer?.dispose();
+    _voyageTimer = null;
     super.dispose();
   }
 
@@ -90,9 +95,74 @@ class _GameScreenState extends State<GameScreen> {
       _noLives = lives.isEmpty;
       _lost = false;
       _showHelp = !seen && !widget.daily && _levelIndex == 0;
+      _timedOut = false;
       _ready = true;
     });
+    _resetVoyageTimer();
     _syncLifeTicker();
+    _syncVoyageTimer();
+  }
+
+  Duration _voyageLimit(Level level) {
+    var seconds = 12 + 3.5 * level.arrows.length;
+    if (level.isShaped) seconds += 8;
+    if (!widget.daily && _levelIndex < 3) {
+      if (seconds < 70) seconds = 70;
+    } else if (!widget.daily && _levelIndex < 10) {
+      if (seconds < 55) seconds = 55;
+    }
+    return Duration(milliseconds: (seconds * 1000).round());
+  }
+
+  void _resetVoyageTimer() {
+    _voyageTimer?.dispose();
+    _voyageTimer = null;
+    _voyageTimer = AnimationController(vsync: this, duration: _voyageLimit(_level()))
+      ..addListener(() {
+        if (mounted) setState(() {});
+      })
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          _onTimeout();
+        }
+      });
+  }
+
+  void _syncVoyageTimer() {
+    final timer = _voyageTimer;
+    if (timer == null) return;
+    final blocked = !_ready ||
+        _showHelp ||
+        _won ||
+        _lost ||
+        _noLives ||
+        _timedOut ||
+        _finishingWin ||
+        _watchingAd;
+    if (blocked) {
+      timer.stop();
+      return;
+    }
+    if (!timer.isAnimating && timer.value < 1) {
+      timer.forward();
+    }
+  }
+
+  Future<void> _onTimeout() async {
+    if (_won || _lost || _timedOut || _finishingWin || !mounted) return;
+    SoundService.instance.fail();
+    final lives = await _store.spendLife();
+    if (!mounted) return;
+    setState(() {
+      _timedOut = true;
+      _lives = lives.lives;
+      _lifeClock = lives;
+      _noLives = lives.isEmpty;
+      if (lives.isEmpty) _lost = true;
+    });
+    _syncLifeTicker();
+    _syncVoyageTimer();
+    await _saveProgress();
   }
 
   void _syncLifeTicker() {
@@ -153,7 +223,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _tap(int id) async {
-    if (_busy || _won || _lost || _showHelp || _noLives || _finishingWin) return;
+    if (_busy || _won || _lost || _showHelp || _noLives || _finishingWin || _timedOut) return;
     final arrow = _board.level.arrows.firstWhere((item) => item.id == id);
     if (!_board.remaining.contains(id) || _exitingIds.contains(id)) return;
     if (_board.canExit(arrow)) {
@@ -180,6 +250,7 @@ class _GameScreenState extends State<GameScreen> {
       SoundService.instance.fail();
     }
     _syncLifeTicker();
+    _syncVoyageTimer();
     await _saveProgress();
     if (mounted) setState(() => _busy = false);
   }
@@ -215,10 +286,11 @@ class _GameScreenState extends State<GameScreen> {
       await AdService.instance.showInterstitialIfNeeded(_levelIndex);
     }
     _won = true;
+    _syncVoyageTimer();
   }
 
   Future<void> _useHint() async {
-    if (_won || _lost || _showHelp || _noLives || _watchingAd || _finishingWin) return;
+    if (_won || _lost || _showHelp || _noLives || _watchingAd || _finishingWin || _timedOut) return;
     if (_hints <= 0) {
       final earned = await _watchRewardedAd();
       if (!earned) return;
@@ -234,9 +306,11 @@ class _GameScreenState extends State<GameScreen> {
   Future<bool> _watchRewardedAd() async {
     if (_watchingAd) return false;
     setState(() => _watchingAd = true);
+    _syncVoyageTimer();
     final outcome = await AdService.instance.showRewarded();
     if (!mounted) return false;
     setState(() => _watchingAd = false);
+    _syncVoyageTimer();
     if (outcome != RewardedOutcome.earned) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -261,8 +335,10 @@ class _GameScreenState extends State<GameScreen> {
       _lifeClock = lives;
       _lost = false;
       _noLives = lives.isEmpty;
+      if (!lives.isEmpty) _timedOut = false;
     });
     _syncLifeTicker();
+    _syncVoyageTimer();
   }
 
   Future<void> _watchForLife() async {
@@ -275,8 +351,10 @@ class _GameScreenState extends State<GameScreen> {
       _lifeClock = lives;
       _noLives = lives.isEmpty;
       _lost = lives.isEmpty;
+      if (!lives.isEmpty) _timedOut = false;
     });
     _syncLifeTicker();
+    _syncVoyageTimer();
   }
 
   Future<LivesSnapshot> _syncLives() async {
@@ -300,6 +378,7 @@ class _GameScreenState extends State<GameScreen> {
         _lost = true;
         _noLives = true;
       });
+      _syncVoyageTimer();
       return;
     }
     _boardKey.currentState?.resetMotion();
@@ -313,7 +392,10 @@ class _GameScreenState extends State<GameScreen> {
       _lost = false;
       _busy = false;
       _finishingWin = false;
+      _timedOut = false;
     });
+    _resetVoyageTimer();
+    _syncVoyageTimer();
   }
 
   Future<void> _leave() async {
@@ -358,7 +440,10 @@ class _GameScreenState extends State<GameScreen> {
       _finishingWin = false;
       _lives = lives.lives;
       _noLives = false;
+      _timedOut = false;
     });
+    _resetVoyageTimer();
+    _syncVoyageTimer();
   }
 
   @override
@@ -373,16 +458,16 @@ class _GameScreenState extends State<GameScreen> {
         await _leave();
       },
       child: Scaffold(
-        backgroundColor: AppColors.parchment,
+        backgroundColor: const Color(0xFF12384F),
         body: GameBackdrop(
           child: !_ready
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(child: CircularProgressIndicator(color: AppColors.parchment))
               : Stack(
               children: [
                 Column(
                   children: [
                     ColoredBox(
-                      color: AppColors.navy,
+                      color: const Color(0xEB16324F),
                       child: SafeArea(
                         bottom: false,
                         child: Padding(
@@ -405,7 +490,7 @@ class _GameScreenState extends State<GameScreen> {
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  LifeHearts(lives: _lives, light: true, size: 24),
+                                  LifeHearts(lives: _lives, light: true, size: 22),
                                   Text(
                                     '${_board.remaining.length} LEFT',
                                     overflow: TextOverflow.ellipsis,
@@ -418,54 +503,43 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ),
                     ),
+                    VoyageTimerBar(progress: _voyageTimer?.value ?? 0),
                     Expanded(
+                      child: ColoredBox(
+                        color: const Color(0x94F3E6C8),
+                        child: PuzzleBoard(
+                          key: _boardKey,
+                          board: _board,
+                          hintId: _hintId,
+                          onTapArrow: _tap,
+                        ),
+                      ),
+                    ),
+                    ColoredBox(
+                      color: const Color(0xD1F3E6C8),
                       child: SafeArea(
                         top: false,
                         child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            MediaQuery.sizeOf(context).width < 380 ? 12 : 16,
-                            10,
-                            MediaQuery.sizeOf(context).width < 380 ? 12 : 16,
-                            16,
-                          ),
-                          child: Column(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                          child: Row(
                             children: [
                               Expanded(
-                                child: PuzzleBoard(
-                                  key: _boardKey,
-                                  board: _board,
-                                  hintId: _hintId,
-                                  onTapArrow: _tap,
+                                child: ChartButton(
+                                  label: _watchingAd
+                                      ? 'LOADING'
+                                      : _hints > 0
+                                          ? 'HINT'
+                                          : 'HINT AD',
+                                  primary: false,
+                                  onTap: _useHint,
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: GameButton(
-                                      label: _watchingAd
-                                          ? 'LOADING'
-                                          : _hints > 0
-                                              ? 'HINT'
-                                              : 'HINT AD',
-                                      icon: Icons.lightbulb_outline_rounded,
-                                      color: AppColors.parchment,
-                                      shadow: AppColors.goldDark,
-                                      foreground: AppColors.navy,
-                                      onTap: _useHint,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: GameButton(
-                                      label: 'RESTART',
-                                      icon: Icons.refresh_rounded,
-                                      color: AppColors.navy,
-                                      shadow: AppColors.navyDeep,
-                                      onTap: _restart,
-                                    ),
-                                  ),
-                                ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ChartButton(
+                                  label: 'RESTART',
+                                  onTap: _restart,
+                                ),
                               ),
                             ],
                           ),
@@ -498,7 +572,10 @@ class _GameScreenState extends State<GameScreen> {
                           label: 'Got it',
                           onTap: () async {
                             await _store.markHelpSeen();
-                            if (mounted) setState(() => _showHelp = false);
+                            if (mounted) {
+                              setState(() => _showHelp = false);
+                              _syncVoyageTimer();
+                            }
                           },
                         ),
                       ],
@@ -545,6 +622,34 @@ class _GameScreenState extends State<GameScreen> {
                               ? 'Back to levels'
                               : 'Next level',
                           onTap: _next,
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_timedOut && !_lost)
+                  _GameMessage(
+                    ribbon: 'Time is up',
+                    ribbonColor: AppColors.coral,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'The boat reached the far side before every arrow left.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
+                        ),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: 'Restart',
+                          onTap: _restart,
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _leave,
+                          child: const Text(
+                            'Back to map',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ],
                     ),
@@ -674,11 +779,11 @@ class _RoundIconButton extends StatelessWidget {
       child: Container(
         width: 44,
         height: 44,
-        decoration: BoxDecoration(
-          color: Colors.transparent,
+        decoration: const BoxDecoration(
+          color: AppColors.parchment,
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: AppColors.gold),
+        child: Icon(icon, color: AppColors.navy),
       ),
     );
   }

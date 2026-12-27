@@ -221,8 +221,14 @@ class _HomeScreenState extends State<HomeScreen> {
           : LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxHeight < 700;
-                final titleSize = (constraints.maxWidth * 0.33)
-                    .clamp(56.0, compact ? 84.0 : 124.0);
+                final titleSize = (constraints.maxWidth * 0.22)
+                    .clamp(52.0, compact ? 68.0 : 86.0);
+                final titleStyle = gameTitle(size: titleSize, color: AppColors.navy).copyWith(
+                  height: 0.86,
+                  shadows: const [
+                    Shadow(color: Color(0xB3F3E6C8), offset: Offset(0, 1)),
+                  ],
+                );
                 return Column(
                   children: [
                     SafeArea(
@@ -231,22 +237,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
                         child: Row(
                           children: [
-                            CompassRose(size: compact ? 48 : 68),
+                            CompassRose(size: compact ? 32 : 40),
                             const Spacer(),
-                            LifeHearts(lives: _lives.lives, refill: _lives, size: compact ? 22 : 26),
+                            LifeHearts(lives: _lives.lives, refill: _lives, size: compact ? 18 : 22),
                           ],
                         ),
                       ),
                     ),
-                    const Spacer(),
-                    Text('PATH', style: gameTitle(size: titleSize, color: AppColors.navy), textAlign: TextAlign.center),
-                    Text('OUT', style: gameTitle(size: titleSize, color: AppColors.navy), textAlign: TextAlign.center),
-                    SizedBox(height: compact ? 6 : 10),
+                    SizedBox(height: compact ? 36 : 72),
+                    Text('PATH', style: titleStyle, textAlign: TextAlign.center),
+                    Text('OUT', style: titleStyle, textAlign: TextAlign.center),
+                    SizedBox(height: compact ? 8 : 12),
                     Text(
                       'Chart your course.',
-                      style: chartCaption(size: compact ? 16 : 22, color: AppColors.navy),
+                      style: chartCaption(size: compact ? 16 : 20, color: AppColors.navy),
                     ),
-                    SizedBox(height: compact ? 16 : 28),
+                    SizedBox(height: compact ? 18 : 28),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: compact ? 36 : 42),
                       child: ChartButton(
@@ -254,7 +260,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: _openChart,
                       ),
                     ),
-                    SizedBox(height: compact ? 10 : 16),
+                    SizedBox(height: compact ? 10 : 14),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: compact ? 36 : 42),
                       child: ChartButton(
@@ -265,10 +271,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     TextButton(
                       onPressed: _showPrivacy,
-                      child: Text('Privacy', style: chartCaption(size: 12, color: AppColors.muted)),
+                      child: Text('Privacy', style: chartCaption(size: 12, color: AppColors.navy)),
                     ),
                     const Spacer(),
-                    VoyageFooter(height: compact ? 92 : 124),
                   ],
                 );
               },
