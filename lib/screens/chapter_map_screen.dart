@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../game/economy.dart';
 import '../game/levels.dart';
+import '../game/playtest.dart';
 import '../services/ad_service.dart';
+import '../services/analytics_service.dart';
 import '../services/progress_store.dart';
 import '../ui/app_theme.dart';
 import '../widgets/game_chrome.dart';
@@ -25,6 +27,7 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
   List<int> _stars = List<int>.filled(LevelCatalog.count, 0);
   LivesSnapshot _lives = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
   bool _loading = true;
+  int? _seenAvailableChapter;
 
   static const _spots = <Offset>[
     Offset(0.20, 0.86),
@@ -40,9 +43,11 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
   ];
 
   int get _availableChapter => _unlocked.clamp(0, LevelCatalog.count - 1) ~/ 10;
+  int get _openThrough => Playtest.unlockAll ? LevelCatalog.count - 1 : _unlocked;
+  int get _openChapter => _openThrough.clamp(0, LevelCatalog.count - 1) ~/ 10;
   int get _chapterStart => _chapter * 10;
   bool get _canPrev => _chapter > 0;
-  bool get _canNext => _chapter < _availableChapter;
+  bool get _canNext => _chapter < _openChapter;
 
   @override
   void initState() {
@@ -57,16 +62,22 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
     final stars = await _store.starCounts();
     if (!mounted) return;
     setState(() {
+      final previousAvailable = _seenAvailableChapter;
       _unlocked = unlocked;
       _lives = lives;
       _stars = stars;
       _loading = false;
-      _chapter = _availableChapter;
+      if (previousAvailable == null || _availableChapter > previousAvailable) {
+        _chapter = _availableChapter;
+      } else {
+        _chapter = _chapter.clamp(0, _openChapter);
+      }
+      _seenAvailableChapter = _availableChapter;
     });
   }
 
   Future<void> _openLevel(int index) async {
-    if (index > _unlocked) return;
+    if (index > _openThrough) return;
     final lives = await _store.lives();
     if (!mounted) return;
     if (lives.isEmpty) {
@@ -97,6 +108,7 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
       );
       return;
     }
+    AnalyticsService.instance.rewardAd(reward: 'life');
     final lives = await _store.grantLife();
     if (!mounted) return;
     setState(() => _lives = lives);
@@ -174,7 +186,7 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
                     itemCount: LevelCatalog.chapterCount,
                     itemBuilder: (context, chapter) {
                       final start = chapter * 10;
-                      final unlocked = start <= _unlocked;
+                      final unlocked = start <= _openThrough;
                       return ListTile(
                         enabled: unlocked,
                         leading: Icon(
@@ -240,6 +252,8 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
                       ),
                       const SizedBox(height: 4),
                       ChapterWaveLabel(text: 'CHAPTER ${_chapter + 1}'),
+                      if (Playtest.unlockAll)
+                        Text('TEST', style: chartCaption(size: 12, color: AppColors.navy)),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -283,7 +297,7 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
                                     top: _spots[i].dy * constraints.maxHeight - 36,
                                     child: IslandMark(
                                       label: '${_chapterStart + i + 1}',
-                                      locked: _chapterStart + i > _unlocked,
+                                      locked: _chapterStart + i > _openThrough,
                                       current: _chapterStart + i == currentIndex,
                                       cleared: _chapterStart + i < _unlocked ||
                                           (_stars[_chapterStart + i] > 0),

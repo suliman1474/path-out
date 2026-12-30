@@ -12,11 +12,13 @@ class PuzzleBoard extends StatefulWidget {
     required this.board,
     required this.hintId,
     required this.onTapArrow,
+    this.turning = false,
   });
 
   final BoardState board;
   final int? hintId;
   final ValueChanged<int> onTapArrow;
+  final bool turning;
 
   @override
   State<PuzzleBoard> createState() => PuzzleBoardState();
@@ -35,17 +37,19 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..addListener(() {
-        if (widget.hintId != null) setState(() {});
+        if (_pulsing) setState(() {});
       });
-    if (widget.hintId != null) _pulse.repeat(reverse: true);
+    if (widget.hintId != null || widget.turning) _pulse.repeat(reverse: true);
   }
+
+  bool get _pulsing => widget.hintId != null || widget.turning;
 
   @override
   void didUpdateWidget(covariant PuzzleBoard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.hintId != null && !_pulse.isAnimating) {
+    if (_pulsing && !_pulse.isAnimating) {
       _pulse.repeat(reverse: true);
-    } else if (widget.hintId == null && _pulse.isAnimating) {
+    } else if (!_pulsing && _pulse.isAnimating) {
       _pulse
         ..stop()
         ..value = 0;
@@ -53,7 +57,7 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
   }
 
   Future<void> playExit(int id) async {
-    final arrow = widget.board.level.arrows.firstWhere((item) => item.id == id);
+    final arrow = widget.board.arrowById(id);
     _exits.remove(id)?.dispose();
     final controller = AnimationController(
       vsync: this,
@@ -143,6 +147,7 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
                 cell: cell,
                 origin: origin,
                 hintId: widget.hintId,
+                turning: widget.turning,
                 pulse: _pulse.value,
                 exits: {
                   for (final entry in _exits.entries)
@@ -165,6 +170,7 @@ class _BoardPainter extends CustomPainter {
     required this.cell,
     required this.origin,
     required this.hintId,
+    required this.turning,
     required this.pulse,
     required this.exits,
     required this.shakeId,
@@ -175,6 +181,7 @@ class _BoardPainter extends CustomPainter {
   final double cell;
   final Offset origin;
   final int? hintId;
+  final bool turning;
   final double pulse;
   final Map<int, double> exits;
   final int? shakeId;
@@ -198,21 +205,61 @@ class _BoardPainter extends CustomPainter {
       }
     }
 
+    _drawPendingSandbars(canvas);
+    _drawSandbars(canvas);
+
     for (final arrow in board.liveArrows) {
       _drawArrow(canvas, arrow);
     }
     for (final id in exits.keys) {
       if (board.remaining.contains(id)) continue;
-      ArrowPiece? leaving;
-      for (final arrow in board.level.arrows) {
-        if (arrow.id == id) {
-          leaving = arrow;
-          break;
-        }
-      }
-      if (leaving != null) _drawArrow(canvas, leaving);
+      _drawArrow(canvas, board.arrowById(id));
     }
     canvas.restore();
+  }
+
+  Offset _cellCenter(Cell cellPos) =>
+      Offset((cellPos.x + 0.5) * cell, (cellPos.y + 0.5) * cell);
+
+  RRect _cellTile(Cell cellPos) {
+    return RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        cellPos.x * cell + cell * 0.08,
+        cellPos.y * cell + cell * 0.08,
+        cell * 0.84,
+        cell * 0.84,
+      ),
+      Radius.circular(cell * 0.18),
+    );
+  }
+
+  void _drawPendingSandbars(Canvas canvas) {
+    final fill = Paint()..color = const Color(0x668C6A3A);
+    final edge = Paint()
+      ..color = AppColors.goldDark
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2;
+    final dot = Paint()..color = AppColors.navy.withValues(alpha: 0.55);
+    for (final cellPos in board.pendingSandbars) {
+      if (board.sandbars.contains(cellPos)) continue;
+      canvas.drawRRect(_cellTile(cellPos), fill);
+      canvas.drawRRect(_cellTile(cellPos), edge);
+      canvas.drawCircle(_cellCenter(cellPos), cell * 0.08, dot);
+    }
+  }
+
+  void _drawSandbars(Canvas canvas) {
+    final fill = Paint()..color = const Color(0xFF8C6A3A);
+    final edge = Paint()
+      ..color = AppColors.navy
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2;
+    final cover = Paint()..color = const Color(0xFF6E522C);
+    for (final cellPos in board.sandbars) {
+      canvas.drawRRect(_cellTile(cellPos), fill);
+      canvas.drawRRect(_cellTile(cellPos), edge);
+      canvas.drawCircle(_cellCenter(cellPos), cell * 0.10, cover);
+    }
   }
 
   void _drawShapedBoard(Canvas canvas) {
@@ -321,13 +368,23 @@ class _BoardPainter extends CustomPainter {
       Paint()..color = color.withValues(alpha: fade),
     );
 
-    if (hinted) {
+    if (hinted || (turning && exit == 0)) {
       canvas.drawCircle(
         head,
         cell * (0.30 + pulse * 0.08),
         Paint()
           ..color = AppColors.gold.withValues(alpha: 0.18 + pulse * 0.10)
           ..style = PaintingStyle.fill,
+      );
+    }
+    if (arrow.tide && exit == 0) {
+      canvas.drawCircle(
+        head,
+        cell * 0.28,
+        Paint()
+          ..color = AppColors.gold
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
       );
     }
   }

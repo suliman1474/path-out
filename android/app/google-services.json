@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "465737166841",
+    "project_id": "path-out",
+    "storage_bucket": "path-out.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:465737166841:android:ea5499f6667fcf0212d728",
+        "android_client_info": {
+          "package_name": "com.pathout.path_out"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxn5epyp5ydj4VMz6csVLYf3OlbF6IL4s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

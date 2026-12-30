@@ -7,6 +7,7 @@ import '../game/economy.dart';
 import '../game/levels.dart';
 import '../game/models.dart';
 import '../services/ad_service.dart';
+import '../services/analytics_service.dart';
 import '../services/notification_service.dart';
 import '../services/progress_store.dart';
 import '../services/sound_service.dart';
@@ -14,6 +15,7 @@ import '../ui/app_theme.dart';
 import '../widgets/game_chrome.dart';
 import '../widgets/puzzle_board.dart';
 import '../widgets/tide_chart.dart';
+import '../widgets/tide_help_demo.dart';
 import '../widgets/voyage_timer.dart';
 
 class GameScreen extends StatefulWidget {
@@ -50,6 +52,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _ready = false;
   bool _watchingAd = false;
   bool _timedOut = false;
+  bool _stuck = false;
+  bool _turning = false;
+  bool _showTideHelp = false;
   int _dailyStreak = 0;
   LivesSnapshot _lifeClock = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
   Timer? _lifeTicker;
@@ -81,6 +86,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Future<void> _boot() async {
     final hints = await _store.hintsLeft();
     final seen = await _store.seenHelp();
+    final seenTide = await _store.seenTideHelp();
     final lives = await _store.lives();
     final daily = widget.daily ? await _store.daily() : null;
     final board = await _restoredBoard();
@@ -95,12 +101,24 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _noLives = lives.isEmpty;
       _lost = false;
       _showHelp = !seen && !widget.daily && _levelIndex == 0;
+      _showTideHelp = !_showHelp && !seenTide && board.state.level.hasTides;
       _timedOut = false;
+      _stuck = board.state.stuck;
+      _turning = board.state.stuck && board.state.turnsLeft > 0;
       _ready = true;
     });
     _resetVoyageTimer();
     _syncLifeTicker();
     _syncVoyageTimer();
+    unawaited(_logLevelStart());
+  }
+
+  Future<void> _logLevelStart() {
+    return AnalyticsService.instance.levelStart(
+      level: _levelIndex + 1,
+      daily: widget.daily,
+      tides: _board.level.hasTides,
+    );
   }
 
   Duration _voyageLimit(Level level) {
@@ -133,10 +151,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (timer == null) return;
     final blocked = !_ready ||
         _showHelp ||
+        _showTideHelp ||
         _won ||
         _lost ||
         _noLives ||
         _timedOut ||
+        _stuck ||
+        _turning ||
         _finishingWin ||
         _watchingAd;
     if (blocked) {
@@ -149,7 +170,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _onTimeout() async {
-    if (_won || _lost || _timedOut || _finishingWin || !mounted) return;
+    if (_won || _lost || _timedOut || _finishingWin || _stuck || _turning || !mounted) return;
     SoundService.instance.fail();
     final lives = await _store.spendLife();
     if (!mounted) return;
@@ -160,6 +181,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _noLives = lives.isEmpty;
       if (lives.isEmpty) _lost = true;
     });
+    unawaited(
+      AnalyticsService.instance.levelFail(
+        level: _levelIndex + 1,
+        daily: widget.daily,
+        reason: 'timeout',
+      ),
+    );
     _syncLifeTicker();
     _syncVoyageTimer();
     await _saveProgress();
@@ -190,9 +218,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (saved == null) {
       return (state: BoardState(level), mistakes: 0);
     }
-    final restored = BoardState(level, remainingIds: saved.remaining);
-    if (restored.remaining.isEmpty ||
-        (restored.remaining.length == level.arrows.length && saved.mistakes == 0)) {
+    final restored = BoardState(
+      level,
+      remainingIds: saved.remaining,
+      sandbars: saved.sandbars,
+      turnedIds: saved.turned,
+      turnsLeft: saved.turnsLeft,
+      adTurnUsed: saved.adTurnUsed,
+    );
+    if (restored.remaining.isEmpty || (restored.fresh && saved.mistakes == 0)) {
       return (state: BoardState(level), mistakes: 0);
     }
     return (state: restored, mistakes: saved.mistakes);
@@ -202,11 +236,21 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (_won || _finishingWin) return;
     final remaining = _board.remaining.toList();
     if (remaining.isEmpty) return;
-    if (remaining.length == _board.level.arrows.length && _mistakes == 0) {
+    if (_board.fresh && _mistakes == 0) {
       await _clearProgress();
       return;
     }
-    final progress = BoardProgress(remaining: remaining, mistakes: _mistakes);
+    final progress = BoardProgress(
+      remaining: remaining,
+      mistakes: _mistakes,
+      sandbars: _board.sandbars.toList(),
+      turned: [
+        for (final arrow in _board.liveArrows)
+          if (arrow.turned) arrow.id,
+      ],
+      turnsLeft: _board.turnsLeft,
+      adTurnUsed: _board.adTurnUsed,
+    );
     if (widget.daily) {
       await _store.saveDailyBoardProgress(progress);
     } else {
@@ -223,13 +267,36 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _tap(int id) async {
-    if (_busy || _won || _lost || _showHelp || _noLives || _finishingWin || _timedOut) return;
-    final arrow = _board.level.arrows.firstWhere((item) => item.id == id);
+    if (_busy || _won || _lost || _showHelp || _showTideHelp || _noLives || _finishingWin || _timedOut) {
+      return;
+    }
+    if (_turning) {
+      final fromAd = _board.adTurnUsed;
+      if (!_board.reverse(id)) return;
+      HapticFeedback.selectionClick();
+      unawaited(
+        AnalyticsService.instance.turnUsed(
+          level: _levelIndex + 1,
+          daily: widget.daily,
+          fromAd: fromAd,
+        ),
+      );
+      setState(() {
+        _turning = false;
+        _stuck = _board.stuck;
+        _hintId = null;
+      });
+      _syncVoyageTimer();
+      unawaited(_saveProgress());
+      return;
+    }
+    if (_stuck) return;
+    final arrow = _board.arrowById(id);
     if (!_board.remaining.contains(id) || _exitingIds.contains(id)) return;
     if (_board.canExit(arrow)) {
       HapticFeedback.selectionClick();
       SoundService.instance.exit();
-      _board.remaining.remove(id);
+      _board.release(id);
       _exitingIds.add(id);
       _hintId = null;
       setState(() {});
@@ -248,6 +315,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (_lives <= 0) {
       _lost = true;
       SoundService.instance.fail();
+      unawaited(
+        AnalyticsService.instance.levelFail(
+          level: _levelIndex + 1,
+          daily: widget.daily,
+          reason: 'lives',
+        ),
+      );
     }
     _syncLifeTicker();
     _syncVoyageTimer();
@@ -258,7 +332,22 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Future<void> _finishExit(int id) async {
     await _boardKey.currentState?.playExit(id);
     if (!mounted) return;
-    setState(() => _exitingIds.remove(id));
+    setState(() {
+      _exitingIds.remove(id);
+      if (!_board.cleared && _exitingIds.isEmpty && _board.stuck) {
+        _stuck = true;
+        _turning = _board.turnsLeft > 0;
+        unawaited(
+          AnalyticsService.instance.tideStuck(
+            level: _levelIndex + 1,
+            daily: widget.daily,
+            turnsLeft: _board.turnsLeft,
+            adTurnUsed: _board.adTurnUsed,
+          ),
+        );
+      }
+    });
+    _syncVoyageTimer();
     if (_board.cleared && _exitingIds.isEmpty) {
       await _finishWin();
     }
@@ -287,19 +376,38 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     _won = true;
     _syncVoyageTimer();
+    unawaited(
+      AnalyticsService.instance.levelWin(
+        level: _levelIndex + 1,
+        daily: widget.daily,
+        mistakes: _mistakes,
+        stars: _starsEarned,
+      ),
+    );
   }
 
   Future<void> _useHint() async {
-    if (_won || _lost || _showHelp || _noLives || _watchingAd || _finishingWin || _timedOut) return;
-    if (_hints <= 0) {
+    if (_won || _lost || _showHelp || _showTideHelp || _noLives || _watchingAd || _finishingWin || _timedOut || _stuck || _turning) {
+      return;
+    }
+    final fromAd = _hints <= 0;
+    if (fromAd) {
       final earned = await _watchRewardedAd();
       if (!earned) return;
+      unawaited(AnalyticsService.instance.rewardAd(reward: 'hint'));
     } else {
       _hints = await _store.consumeHint();
     }
     final free = _board.firstFreeArrow();
     if (free == null) return;
     SoundService.instance.hint();
+    unawaited(
+      AnalyticsService.instance.hintUsed(
+        level: _levelIndex + 1,
+        daily: widget.daily,
+        fromAd: fromAd,
+      ),
+    );
     setState(() => _hintId = free.id);
   }
 
@@ -325,9 +433,25 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return outcome == RewardedOutcome.earned;
   }
 
+  Future<void> _watchForTurn() async {
+    if (!_board.canOfferAdTurn || _watchingAd) return;
+    final earned = await _watchRewardedAd();
+    if (!earned || !mounted) return;
+    if (!_board.grantAdTurn()) return;
+    unawaited(AnalyticsService.instance.rewardAd(reward: 'turn'));
+    setState(() {
+      _stuck = true;
+      _turning = true;
+      _hintId = null;
+    });
+    _syncVoyageTimer();
+    unawaited(_saveProgress());
+  }
+
   Future<void> _watchForHeart() async {
     final earned = await _watchRewardedAd();
     if (!earned || !mounted) return;
+    unawaited(AnalyticsService.instance.rewardAd(reward: 'life'));
     final lives = await _store.grantLife();
     if (!mounted) return;
     setState(() {
@@ -344,6 +468,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   Future<void> _watchForLife() async {
     final earned = await _watchRewardedAd();
     if (!earned || !mounted) return;
+    unawaited(AnalyticsService.instance.rewardAd(reward: 'life'));
     final lives = await _store.grantLife();
     if (!mounted) return;
     setState(() {
@@ -381,6 +506,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _syncVoyageTimer();
       return;
     }
+    unawaited(
+      AnalyticsService.instance.levelRestart(
+        level: _levelIndex + 1,
+        daily: widget.daily,
+      ),
+    );
     _boardKey.currentState?.resetMotion();
     await _clearProgress();
     setState(() {
@@ -393,9 +524,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _busy = false;
       _finishingWin = false;
       _timedOut = false;
+      _stuck = false;
+      _turning = false;
     });
     _resetVoyageTimer();
     _syncVoyageTimer();
+    unawaited(_logLevelStart());
   }
 
   Future<void> _leave() async {
@@ -441,9 +575,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _lives = lives.lives;
       _noLives = false;
       _timedOut = false;
+      _stuck = board.state.stuck;
+      _turning = board.state.stuck && board.state.turnsLeft > 0;
+      _showTideHelp = false;
     });
+    if (_board.level.hasTides) {
+      final seenTide = await _store.seenTideHelp();
+      if (mounted) setState(() => _showTideHelp = !seenTide);
+    }
     _resetVoyageTimer();
     _syncVoyageTimer();
+    unawaited(_logLevelStart());
   }
 
   @override
@@ -504,6 +646,18 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       ),
                     ),
                     VoyageTimerBar(progress: _voyageTimer?.value ?? 0),
+                    if (_turning)
+                      ColoredBox(
+                        color: const Color(0xE6F3E6C8),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Tap one arrow to turn it around.',
+                            textAlign: TextAlign.center,
+                            style: chartCaption(size: 14, color: AppColors.navy),
+                          ),
+                        ),
+                      ),
                     Expanded(
                       child: ColoredBox(
                         color: const Color(0x94F3E6C8),
@@ -511,6 +665,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                           key: _boardKey,
                           board: _board,
                           hintId: _hintId,
+                          turning: _turning,
                           onTapArrow: _tap,
                         ),
                       ),
@@ -520,16 +675,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       child: SafeArea(
                         top: false,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                          padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
                           child: Row(
                             children: [
                               Expanded(
                                 child: ChartButton(
-                                  label: _watchingAd
-                                      ? 'LOADING'
-                                      : _hints > 0
-                                          ? 'HINT'
-                                          : 'HINT AD',
+                                  label: _watchingAd ? 'LOADING' : 'HINT',
+                                  badge: '$_hints',
                                   primary: false,
                                   onTap: _useHint,
                                 ),
@@ -577,6 +729,57 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                               _syncVoyageTimer();
                             }
                           },
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_showTideHelp)
+                  _GameMessage(
+                    ribbon: 'Tide arrows',
+                    ribbonColor: AppColors.goldDark,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const TideHelpDemo(),
+                        const SizedBox(height: 16),
+                        GameButton(
+                          label: 'Got it',
+                          onTap: () async {
+                            await _store.markTideHelpSeen();
+                            if (mounted) {
+                              setState(() => _showTideHelp = false);
+                              _syncVoyageTimer();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_stuck && !_turning && !_lost && !_timedOut)
+                  _GameMessage(
+                    ribbon: 'No way out',
+                    ribbonColor: AppColors.coral,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _board.canOfferAdTurn
+                              ? 'Every remaining arrow is blocked. Watch an ad to turn one more arrow, or restart.'
+                              : 'Every remaining arrow is blocked. Restart to try a new order.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_board.canOfferAdTurn) ...[
+                          GameButton(
+                            label: _watchingAd ? 'Loading ad' : 'Watch ad',
+                            onTap: _watchForTurn,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        GameButton(
+                          label: 'Restart',
+                          onTap: _restart,
                         ),
                       ],
                     ),

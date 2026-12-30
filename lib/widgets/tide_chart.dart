@@ -233,12 +233,14 @@ class ChartButton extends StatefulWidget {
     required this.onTap,
     this.primary = true,
     this.icon,
+    this.badge,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool primary;
   final IconData? icon;
+  final String? badge;
 
   @override
   State<ChartButton> createState() => _ChartButtonState();
@@ -256,43 +258,67 @@ class _ChartButtonState extends State<ChartButton> {
       onTapCancel: () => setState(() => _down = false),
       onTapUp: (_) => setState(() => _down = false),
       onTap: widget.onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 80),
-        transform: Matrix4.translationValues(0, _down ? 2 : 0, 0),
-        width: double.infinity,
-        height: 56,
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(28),
-          border: widget.primary ? null : Border.all(color: AppColors.rope, width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.navyDeep.withValues(alpha: 0.28),
-              offset: Offset(0, _down ? 1 : 3),
-              blurRadius: 0,
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icon != null) ...[
-                  Icon(widget.icon, color: ink, size: 22),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  widget.label,
-                  style: gameTitle(size: 20, color: ink).copyWith(letterSpacing: 1.1),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 80),
+            transform: Matrix4.translationValues(0, _down ? 2 : 0, 0),
+            width: double.infinity,
+            height: 56,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(28),
+              border: widget.primary ? null : Border.all(color: AppColors.rope, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.navyDeep.withValues(alpha: 0.28),
+                  offset: Offset(0, _down ? 1 : 3),
+                  blurRadius: 0,
                 ),
               ],
             ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.icon != null) ...[
+                      Icon(widget.icon, color: ink, size: 22),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(
+                      widget.label,
+                      style: gameTitle(size: 20, color: ink).copyWith(letterSpacing: 1.1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
+          if (widget.badge != null)
+            Positioned(
+              top: -6,
+              right: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.gold,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.navy, width: 1.6),
+                ),
+                child: Text(
+                  widget.badge!,
+                  style: gameTitle(size: 13, color: AppColors.navy),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

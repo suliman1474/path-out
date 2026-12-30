@@ -4,19 +4,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../game/economy.dart';
 import '../game/levels.dart';
+import '../game/models.dart';
 
 class BoardProgress {
   const BoardProgress({
     required this.remaining,
     required this.mistakes,
+    this.sandbars = const [],
+    this.turned = const [],
+    this.turnsLeft = 1,
+    this.adTurnUsed = false,
   });
 
   final List<int> remaining;
   final int mistakes;
+  final List<Cell> sandbars;
+  final List<int> turned;
+  final int turnsLeft;
+  final bool adTurnUsed;
 
   Map<String, Object> toJson() => {
         'remaining': remaining,
         'mistakes': mistakes,
+        'sandbars': [
+          for (final cell in sandbars) [cell.x, cell.y],
+        ],
+        'turned': turned,
+        'turnsLeft': turnsLeft,
+        'adTurnUsed': adTurnUsed,
       };
 
   static BoardProgress? fromJson(Object? raw) {
@@ -34,7 +49,42 @@ class BoardProgress {
         : mistakesRaw is num
             ? mistakesRaw.toInt()
             : 0;
-    return BoardProgress(remaining: remaining, mistakes: mistakes.clamp(0, 99));
+    final sandbars = <Cell>[];
+    final sandbarsRaw = raw['sandbars'];
+    if (sandbarsRaw is List) {
+      for (final value in sandbarsRaw) {
+        if (value is List && value.length >= 2) {
+          final x = value[0];
+          final y = value[1];
+          if (x is num && y is num) sandbars.add(Cell(x.toInt(), y.toInt()));
+        }
+      }
+    }
+    final turned = <int>[];
+    final turnedRaw = raw['turned'];
+    if (turnedRaw is List) {
+      for (final value in turnedRaw) {
+        if (value is int) {
+          turned.add(value);
+        } else if (value is num) {
+          turned.add(value.toInt());
+        }
+      }
+    }
+    final turnsRaw = raw['turnsLeft'];
+    final turnsLeft = turnsRaw is int
+        ? turnsRaw
+        : turnsRaw is num
+            ? turnsRaw.toInt()
+            : 1;
+    return BoardProgress(
+      remaining: remaining,
+      mistakes: mistakes.clamp(0, 99),
+      sandbars: sandbars,
+      turned: turned,
+      turnsLeft: turnsLeft.clamp(0, 1),
+      adTurnUsed: raw['adTurnUsed'] == true,
+    );
   }
 }
 
@@ -53,6 +103,7 @@ class DailySnapshot {
 class ProgressStore {
   static const _unlockedKey = 'path_out_unlocked';
   static const _seenHelpKey = 'path_out_seen_help';
+  static const _seenTideHelpKey = 'path_out_seen_tide_demo';
   static const _livesKey = 'path_out_lives';
   static const _nextLifeKey = 'path_out_next_life';
   static const _hintDayKey = 'path_out_hint_day';
@@ -88,6 +139,16 @@ class ProgressStore {
   Future<void> markHelpSeen() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_seenHelpKey, true);
+  }
+
+  Future<bool> seenTideHelp() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_seenTideHelpKey) ?? false;
+  }
+
+  Future<void> markTideHelpSeen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_seenTideHelpKey, true);
   }
 
   Future<bool> askedNotify() async {

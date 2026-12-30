@@ -31,6 +31,47 @@ void main() {
     expect(await store.boardProgress(0), isNull);
   });
 
+  test('sandbars, turned arrows, and turns left stay with a mid-level board', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = ProgressStore();
+    final level = LevelCatalog.byIndex(49);
+    final remaining = [for (final arrow in level.arrows.skip(1)) arrow.id];
+    final sandbar = level.arrows.firstWhere((arrow) => arrow.tide).sandbar!;
+
+    await store.saveBoardProgress(
+      49,
+      BoardProgress(
+        remaining: remaining,
+        mistakes: 0,
+        sandbars: [sandbar],
+        turned: [remaining.first],
+        turnsLeft: 1,
+        adTurnUsed: true,
+      ),
+    );
+
+    final reloaded = await ProgressStore().boardProgress(49);
+    expect(reloaded, isNotNull);
+    expect(reloaded!.sandbars, [sandbar]);
+    expect(reloaded.turned, [remaining.first]);
+    expect(reloaded.turnsLeft, 1);
+    expect(reloaded.adTurnUsed, isTrue);
+
+    final restored = BoardState(
+      level,
+      remainingIds: reloaded.remaining,
+      sandbars: reloaded.sandbars,
+      turnedIds: reloaded.turned,
+      turnsLeft: reloaded.turnsLeft,
+      adTurnUsed: reloaded.adTurnUsed,
+    );
+    expect(restored.sandbars, {sandbar});
+    expect(restored.arrowById(remaining.first).turned, isTrue);
+    expect(restored.turnsLeft, 1);
+    expect(restored.adTurnUsed, isTrue);
+    expect(restored.fresh, isFalse);
+  });
+
   test('daily board progress is ignored on the next day', () async {
     SharedPreferences.setMockInitialValues({});
     final store = ProgressStore();

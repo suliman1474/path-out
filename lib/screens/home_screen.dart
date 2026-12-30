@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../game/economy.dart';
 import '../game/levels.dart';
 import '../services/ad_service.dart';
+import '../services/analytics_service.dart';
 import '../services/progress_store.dart';
 import '../ui/app_theme.dart';
 import '../widgets/game_chrome.dart';
@@ -109,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       return;
     }
+    unawaited(AnalyticsService.instance.rewardAd(reward: 'life'));
     final lives = await _store.grantLife();
     if (!mounted) return;
     setState(() => _lives = lives);
@@ -184,7 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'Path Out stores level progress, lives, hints, and stars on this phone. Optional reminders stay on this phone. Ads are shown by Google and may use device advertising signals. No account is required.',
+                      'Path Out stores level progress, lives, hints, and stars on this phone. Optional reminders stay on this phone. Google Analytics records how levels are played. Ads are shown by Google and may use device advertising signals. No account is required.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                     ),

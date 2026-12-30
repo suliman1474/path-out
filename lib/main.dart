@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 
 import 'screens/home_screen.dart';
 import 'services/ad_service.dart';
+import 'services/analytics_service.dart';
 import 'services/notification_service.dart';
 import 'ui/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await AnalyticsService.instance.init();
   runApp(const PathOutApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     AdService.instance.init();

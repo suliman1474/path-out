@@ -38,5 +38,54 @@ void main() {
     final board = BoardState(level);
     expect(board.firstFreeArrow(), isNotNull);
     expect(board.isSolvable, isTrue);
+    expect(level.hasTides, isFalse);
   });
+
+  test('tide traps start at level 50 and stay solvable', () {
+    expect(LevelCatalog.byIndex(48).hasTides, isFalse);
+    expect(LevelCatalog.byIndex(49).hasTides, isTrue);
+    for (var i = 49; i < LevelCatalog.count; i++) {
+      final level = LevelCatalog.byIndex(i);
+      expect(level.hasTides, isTrue, reason: 'Level ${i + 1} has no tide arrow');
+      expect(BoardState(level).isSolvable, isTrue, reason: 'Level ${i + 1} is not solvable');
+    }
+  });
+
+  test('a tide sandbar can stick a board, and one reverse is available', () {
+    final stuck = _firstStuckBoard(LevelCatalog.byIndex(49));
+    expect(stuck, isNotNull, reason: 'Level 50 never reaches a stuck board');
+    expect(stuck!.stuck, isTrue);
+    expect(stuck.turnsLeft, 1);
+    final target = stuck.liveArrows.first;
+    expect(stuck.reverse(target.id), isTrue);
+    expect(stuck.turnsLeft, 0);
+    expect(stuck.arrowById(target.id).turned, isTrue);
+    if (!stuck.stuck) {
+      expect(stuck.canOfferAdTurn, isFalse);
+      expect(stuck.grantAdTurn(), isFalse);
+      return;
+    }
+    expect(stuck.canOfferAdTurn, isTrue);
+    expect(stuck.grantAdTurn(), isTrue);
+    expect(stuck.adTurnUsed, isTrue);
+    expect(stuck.turnsLeft, 1);
+    expect(stuck.reverse(target.id), isTrue);
+    expect(stuck.turnsLeft, 0);
+    expect(stuck.grantAdTurn(), isFalse);
+  });
+}
+
+BoardState? _firstStuckBoard(Level level) {
+  final seen = <String>{};
+  final queue = <BoardState>[BoardState(level)];
+  while (queue.isNotEmpty) {
+    final board = queue.removeLast();
+    if (!seen.add(board.fingerprint)) continue;
+    if (board.stuck) return board;
+    for (final arrow in board.liveArrows) {
+      if (!board.canExit(arrow)) continue;
+      queue.add(board.clone()..release(arrow.id));
+    }
+  }
+  return null;
 }

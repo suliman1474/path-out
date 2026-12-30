@@ -45,7 +45,21 @@ class LevelCatalog {
 
   static Level byIndex(int index) {
     final safe = index.clamp(0, count - 1);
-    return _cache.putIfAbsent(safe, () => build(safe));
+    return _cache.putIfAbsent(safe, () {
+      var level = addTides(build(safe), daily: false);
+      if (safe >= 49 && !level.hasTides) {
+        for (var attempt = 0; attempt < 24; attempt++) {
+          final rebuilt = _tryBuild(
+            index: safe,
+            seed: 61000 + safe * 17 + attempt * 23,
+          );
+          if (rebuilt == null) continue;
+          level = addTides(rebuilt, daily: false);
+          if (level.hasTides) break;
+        }
+      }
+      return level;
+    });
   }
 
   static Level daily(DateTime now) {
@@ -227,6 +241,107 @@ class LevelCatalog {
     final board = BoardState(level);
     if (!board.isSolvable) return null;
     return level;
+  }
+
+  static Level addTides(Level level, {required bool daily}) {
+    if (daily || level.index < 49) return level;
+    final rng = Random(17000 + level.index * 19);
+    final want = level.index >= 79 ? 2 : 1;
+    final occupied = {
+      for (final arrow in level.arrows) ...arrow.cells,
+    };
+    final empty = [
+      for (final cell in level.mask)
+        if (!occupied.contains(cell)) cell,
+    ];
+    final options = <ArrowPiece>[];
+    for (final tide in level.arrows) {
+      for (final cell in empty) {
+        if (_blocksAnotherRay(level, tide.id, cell)) {
+          options.add(tide.copyWith(tide: true, sandbar: cell));
+        }
+      }
+    }
+    if (options.isEmpty) {
+      for (final tide in level.arrows) {
+        for (final cell in empty) {
+          options.add(tide.copyWith(tide: true, sandbar: cell));
+        }
+      }
+    }
+    options.shuffle(rng);
+
+    final sticky = <ArrowPiece>[];
+    final safe = <ArrowPiece>[];
+    for (final option in options) {
+      final trial = _replaceArrows(level, {option.id: option});
+      final board = BoardState(trial);
+      if (!board.isSolvable) continue;
+      if (_canReachStuck(board)) {
+        sticky.add(option);
+      } else {
+        safe.add(option);
+      }
+      if (sticky.length >= want * 4) break;
+    }
+
+    final chosen = <int, ArrowPiece>{};
+    final usedBars = <Cell>{};
+    for (final candidate in [...sticky, ...safe]) {
+      if (chosen.length >= want) break;
+      final bar = candidate.sandbar;
+      if (bar == null || chosen.containsKey(candidate.id) || usedBars.contains(bar)) {
+        continue;
+      }
+      chosen[candidate.id] = candidate;
+      usedBars.add(bar);
+      if (!BoardState(_replaceArrows(level, chosen)).isSolvable) {
+        chosen.remove(candidate.id);
+        usedBars.remove(bar);
+      }
+    }
+    if (chosen.isEmpty) return level;
+    return _replaceArrows(level, chosen);
+  }
+
+  static bool _blocksAnotherRay(Level level, int tideId, Cell cell) {
+    return level.arrows.any((other) {
+      if (other.id == tideId) return false;
+      var cursor = other.head.step(other.dir);
+      while (level.inBounds(cursor)) {
+        if (cursor == cell) return true;
+        cursor = cursor.step(other.dir);
+      }
+      return false;
+    });
+  }
+
+  static bool _canReachStuck(BoardState start) {
+    final seen = <String>{};
+    final queue = <BoardState>[start.clone()];
+    while (queue.isNotEmpty) {
+      final board = queue.removeLast();
+      if (!seen.add(board.fingerprint)) continue;
+      if (board.stuck) return true;
+      for (final arrow in board.liveArrows) {
+        if (!board.canExit(arrow)) continue;
+        queue.add(board.clone()..release(arrow.id));
+      }
+    }
+    return false;
+  }
+
+  static Level _replaceArrows(Level level, Map<int, ArrowPiece> chosen) {
+    return Level(
+      index: level.index,
+      cols: level.cols,
+      rows: level.rows,
+      mask: level.mask,
+      difficulty: level.difficulty,
+      arrows: [
+        for (final arrow in level.arrows) chosen[arrow.id] ?? arrow,
+      ],
+    );
   }
 
   static int _freeCount(List<ArrowPiece> arrows, int cols, int rows, Set<Cell> mask) {
