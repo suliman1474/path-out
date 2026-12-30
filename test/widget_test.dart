@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_out/main.dart';
+import 'package:path_out/screens/update_required_screen.dart';
+import 'package:path_out/ui/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -64,5 +66,19 @@ void main() {
     expect(find.text('PATH'), findsOneWidget);
     expect(find.text('START VOYAGE'), findsOneWidget);
     expect(find.text('DAILY TIDE'), findsOneWidget);
+  });
+
+  testWidgets('update required screen blocks play until update', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: const UpdateRequiredScreen(),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('PATH OUT'), findsOneWidget);
+    expect(find.text('Update required'), findsOneWidget);
+    expect(find.text('UPDATE'), findsOneWidget);
+    expect(find.text('START VOYAGE'), findsNothing);
   });
 }

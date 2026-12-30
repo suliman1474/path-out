@@ -144,12 +144,10 @@ class AdService {
 
   Future<RewardedOutcome> showRewarded() async {
     if (!_ready) await init();
-    if (_rewarded == null) {
+    for (var attempt = 0; attempt < 3 && _rewarded == null; attempt++) {
       await _loadRewarded();
-    }
-    if (_rewarded == null) {
-      await Future<void>.delayed(const Duration(milliseconds: 700));
-      await _loadRewarded();
+      if (_rewarded != null) break;
+      await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
     }
     final ad = _rewarded;
     if (ad == null) return RewardedOutcome.unavailable;

@@ -419,17 +419,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (!mounted) return false;
     setState(() => _watchingAd = false);
     _syncVoyageTimer();
-    if (outcome != RewardedOutcome.earned) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            outcome == RewardedOutcome.dismissed
-                ? 'Watch the full ad to get the reward.'
-                : 'Ad is not ready yet. Try again in a moment.',
-          ),
-        ),
-      );
-    }
     return outcome == RewardedOutcome.earned;
   }
 

@@ -97,15 +97,10 @@ class _ChapterMapScreenState extends State<ChapterMapScreen> {
     final outcome = await AdService.instance.showRewarded();
     if (!mounted) return;
     if (outcome != RewardedOutcome.earned) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            outcome == RewardedOutcome.dismissed
-                ? 'Watch the full ad to get a life.'
-                : 'Ad is not ready yet. Try again in a moment.',
-          ),
-        ),
-      );
+      final lives = await _store.lives();
+      if (!mounted) return;
+      setState(() => _lives = lives);
+      if (lives.isEmpty) _showNoLives();
       return;
     }
     AnalyticsService.instance.rewardAd(reward: 'life');

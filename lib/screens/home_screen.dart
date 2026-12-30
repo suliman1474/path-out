@@ -99,15 +99,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final outcome = await AdService.instance.showRewarded();
     if (!mounted) return;
     if (outcome != RewardedOutcome.earned) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            outcome == RewardedOutcome.dismissed
-                ? 'Watch the full ad to get a life.'
-                : 'Ad is not ready yet. Try again in a moment.',
-          ),
-        ),
-      );
+      final lives = await _store.lives();
+      if (!mounted) return;
+      setState(() => _lives = lives);
+      if (lives.isEmpty) _showNoLives();
       return;
     }
     unawaited(AnalyticsService.instance.rewardAd(reward: 'life'));
@@ -186,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'Path Out stores level progress, lives, hints, and stars on this phone. Optional reminders stay on this phone. Google Analytics records how levels are played. Ads are shown by Google and may use device advertising signals. No account is required.',
+                      'Path Out stores level progress, lives, hints, and stars on this phone. Optional reminders stay on this phone. Google Analytics records how levels are played. Firebase Remote Config checks whether this app version can keep playing. Ads are shown by Google and may use device advertising signals. No account is required.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontWeight: FontWeight.w700, height: 1.35),
                     ),
