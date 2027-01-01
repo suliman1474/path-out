@@ -12,20 +12,30 @@ class TideHelpDemo extends StatefulWidget {
   State<TideHelpDemo> createState() => _TideHelpDemoState();
 }
 
-class _TideHelpDemoState extends State<TideHelpDemo> {
+class _TideHelpDemoState extends State<TideHelpDemo>
+    with SingleTickerProviderStateMixin {
   static const _captions = [
-    'The gold ring marks a tide arrow. The marked square is the dot it will close.',
+    'The red arrowhead marks a tide arrow. The dashed square is the dot it will close.',
     'When the tide arrow leaves, that square becomes a sandbar.',
     'Any arrow whose path crosses the sandbar is blocked. If none can leave, the board is stuck.',
     'Tap one remaining arrow to turn it around. The old tail becomes the new head.',
   ];
 
   Timer? _timer;
+  late final AnimationController _pulse;
   int _step = 0;
 
   @override
   void initState() {
     super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )
+      ..addListener(() {
+        if (_step == 0 && mounted) setState(() {});
+      })
+      ..repeat(reverse: true);
     _timer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
       if (!mounted) return;
       setState(() => _step = (_step + 1) % _captions.length);
@@ -35,6 +45,7 @@ class _TideHelpDemoState extends State<TideHelpDemo> {
   @override
   void dispose() {
     _timer?.cancel();
+    _pulse.dispose();
     super.dispose();
   }
 
@@ -47,7 +58,7 @@ class _TideHelpDemoState extends State<TideHelpDemo> {
           height: 168,
           width: double.infinity,
           child: CustomPaint(
-            painter: _TideDemoPainter(step: _step),
+            painter: _TideDemoPainter(step: _step, pulse: _pulse.value),
           ),
         ),
         const SizedBox(height: 10),
@@ -78,9 +89,10 @@ class _TideHelpDemoState extends State<TideHelpDemo> {
 }
 
 class _TideDemoPainter extends CustomPainter {
-  const _TideDemoPainter({required this.step});
+  const _TideDemoPainter({required this.step, required this.pulse});
 
   final int step;
+  final double pulse;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -112,28 +124,48 @@ class _TideDemoPainter extends CustomPainter {
       }
     }
 
-    final mark = Rect.fromLTWH(2 * cell + cell * 0.1, 1 * cell + cell * 0.1, cell * 0.8, cell * 0.8);
     if (step == 0) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(mark, Radius.circular(cell * 0.16)),
-        Paint()..color = const Color(0x668C6A3A),
+      final beat = Curves.easeInOut.transform(pulse);
+      final scale = 0.90 + beat * 0.14;
+      final markSize = cell * 0.8 * scale;
+      final inset = (cell - markSize) / 2;
+      final mark = RRect.fromRectAndRadius(
+        Rect.fromLTWH(2 * cell + inset, 1 * cell + inset, markSize, markSize),
+        Radius.circular(cell * 0.16 * scale),
       );
       canvas.drawRRect(
-        RRect.fromRectAndRadius(mark, Radius.circular(cell * 0.16)),
+        mark,
         Paint()
-          ..color = AppColors.goldDark
+          ..color = AppColors.coral.withValues(alpha: 0.12 + beat * 0.22)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+          ..strokeWidth = cell * (0.10 + beat * 0.08)
+          ..strokeCap = StrokeCap.round,
+      );
+      _drawDashedRRect(
+        canvas,
+        mark,
+        Paint()
+          ..color = AppColors.coral.withValues(alpha: 0.48 + beat * 0.52)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 + beat * 1.4
+          ..strokeCap = StrokeCap.round,
+      );
+      _drawLaterMark(
+        canvas,
+        Offset(2.78 * cell, 1.24 * cell),
+        cell,
+        scale: 0.88 + beat * 0.22,
       );
     } else {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(mark, Radius.circular(cell * 0.16)),
-        Paint()..color = const Color(0xFF8C6A3A),
+      final mark = RRect.fromRectAndRadius(
+        Rect.fromLTWH(2 * cell + cell * 0.1, 1 * cell + cell * 0.1, cell * 0.8, cell * 0.8),
+        Radius.circular(cell * 0.16),
       );
+      canvas.drawRRect(mark, Paint()..color = AppColors.coral);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(mark, Radius.circular(cell * 0.16)),
+        mark,
         Paint()
-          ..color = AppColors.navy
+          ..color = const Color(0xFFB83D30)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -196,18 +228,8 @@ class _TideDemoPainter extends CustomPainter {
         ..lineTo(left.dx, left.dy)
         ..lineTo(right.dx, right.dy)
         ..close(),
-      Paint()..color = color,
+      Paint()..color = tide && !blocked ? AppColors.coral : color,
     );
-    if (tide) {
-      canvas.drawCircle(
-        head,
-        cell * 0.28,
-        Paint()
-          ..color = AppColors.gold
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2,
-      );
-    }
     if (turning) {
       canvas.drawCircle(
         head,
@@ -219,6 +241,42 @@ class _TideDemoPainter extends CustomPainter {
     }
   }
 
+  void _drawLaterMark(Canvas canvas, Offset center, double cell, {double scale = 1}) {
+    final s = cell * 0.09 * scale;
+    final paint = Paint()..color = AppColors.coral;
+    canvas.drawPath(
+      Path()
+        ..moveTo(center.dx - s, center.dy - s * 1.15)
+        ..lineTo(center.dx + s, center.dy - s * 1.15)
+        ..lineTo(center.dx, center.dy)
+        ..close(),
+      paint,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(center.dx - s, center.dy + s * 1.15)
+        ..lineTo(center.dx + s, center.dy + s * 1.15)
+        ..lineTo(center.dx, center.dy)
+        ..close(),
+      paint,
+    );
+  }
+
+  void _drawDashedRRect(Canvas canvas, RRect rrect, Paint paint) {
+    final path = Path()..addRRect(rrect);
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      const dash = 5.0;
+      const gap = 3.2;
+      while (distance < metric.length) {
+        final next = min(distance + dash, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dash + gap;
+      }
+    }
+  }
+
   @override
-  bool shouldRepaint(covariant _TideDemoPainter oldDelegate) => oldDelegate.step != step;
+  bool shouldRepaint(covariant _TideDemoPainter oldDelegate) =>
+      oldDelegate.step != step || oldDelegate.pulse != pulse;
 }

@@ -32,7 +32,8 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
+class _GameScreenState extends State<GameScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final _store = ProgressStore();
   final _boardKey = GlobalKey<PuzzleBoardState>();
 
@@ -56,6 +57,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _turning = false;
   bool _showTideHelp = false;
   int _dailyStreak = 0;
+  int _savedElapsedMs = 0;
   LivesSnapshot _lifeClock = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
   Timer? _lifeTicker;
   AnimationController? _voyageTimer;
@@ -65,17 +67,27 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _levelIndex = widget.levelIndex;
-    _board = BoardState(_level());
     _boot();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifeTicker?.cancel();
     _voyageTimer?.dispose();
     _voyageTimer = null;
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      unawaited(_saveProgress());
+    }
   }
 
   Level _level() {
@@ -84,6 +96,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _boot() async {
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
     final hints = await _store.hintsLeft();
     final seen = await _store.seenHelp();
     final seenTide = await _store.seenTideHelp();
@@ -91,23 +105,27 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final daily = widget.daily ? await _store.daily() : null;
     final board = await _restoredBoard();
     if (!mounted) return;
+    final limitMs = _voyageLimit(board.state.level).inMilliseconds;
+    final elapsedMs = board.elapsedMs.clamp(0, limitMs);
+    final timedOut = elapsedMs >= limitMs && limitMs > 0;
     setState(() {
       _board = board.state;
       _mistakes = board.mistakes;
+      _savedElapsedMs = elapsedMs;
       _hints = hints;
       _lives = lives.lives;
       _lifeClock = lives;
       _dailyStreak = daily?.streak ?? 0;
       _noLives = lives.isEmpty;
-      _lost = false;
+      _lost = timedOut && lives.isEmpty;
       _showHelp = !seen && !widget.daily && _levelIndex == 0;
       _showTideHelp = !_showHelp && !seenTide && board.state.level.hasTides;
-      _timedOut = false;
+      _timedOut = timedOut;
       _stuck = board.state.stuck;
       _turning = board.state.stuck && board.state.turnsLeft > 0;
       _ready = true;
     });
-    _resetVoyageTimer();
+    _resetVoyageTimer(elapsedMs: _savedElapsedMs);
     _syncLifeTicker();
     _syncVoyageTimer();
     unawaited(_logLevelStart());
@@ -132,10 +150,25 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return Duration(milliseconds: (seconds * 1000).round());
   }
 
-  void _resetVoyageTimer() {
+  int _voyageElapsedMs() {
+    final timer = _voyageTimer;
+    final duration = timer?.duration;
+    if (timer == null || duration == null) return _savedElapsedMs;
+    return (duration.inMilliseconds * timer.value).round();
+  }
+
+  void _resetVoyageTimer({int elapsedMs = 0}) {
     _voyageTimer?.dispose();
     _voyageTimer = null;
-    _voyageTimer = AnimationController(vsync: this, duration: _voyageLimit(_level()))
+    final duration = _voyageLimit(_level());
+    final limitMs = duration.inMilliseconds;
+    final clamped = elapsedMs.clamp(0, limitMs);
+    _savedElapsedMs = clamped;
+    _voyageTimer = AnimationController(
+      vsync: this,
+      duration: duration,
+      value: limitMs == 0 ? 0 : clamped / limitMs,
+    )
       ..addListener(() {
         if (mounted) setState(() {});
       })
@@ -210,13 +243,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     });
   }
 
-  Future<({BoardState state, int mistakes})> _restoredBoard() async {
+  Future<({BoardState state, int mistakes, int elapsedMs})> _restoredBoard() async {
     final level = _level();
     final saved = widget.daily
         ? await _store.dailyBoardProgress()
         : await _store.boardProgress(_levelIndex);
     if (saved == null) {
-      return (state: BoardState(level), mistakes: 0);
+      return (state: BoardState(level), mistakes: 0, elapsedMs: 0);
     }
     final restored = BoardState(
       level,
@@ -227,13 +260,13 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       adTurnUsed: saved.adTurnUsed,
     );
     if (restored.remaining.isEmpty || (restored.fresh && saved.mistakes == 0)) {
-      return (state: BoardState(level), mistakes: 0);
+      return (state: BoardState(level), mistakes: 0, elapsedMs: 0);
     }
-    return (state: restored, mistakes: saved.mistakes);
+    return (state: restored, mistakes: saved.mistakes, elapsedMs: saved.elapsedMs);
   }
 
   Future<void> _saveProgress() async {
-    if (_won || _finishingWin) return;
+    if (!_ready || _won || _finishingWin) return;
     final remaining = _board.remaining.toList();
     if (remaining.isEmpty) return;
     if (_board.fresh && _mistakes == 0) {
@@ -250,6 +283,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       ],
       turnsLeft: _board.turnsLeft,
       adTurnUsed: _board.adTurnUsed,
+      elapsedMs: _timedOut
+          ? _voyageLimit(_board.level).inMilliseconds
+          : _voyageElapsedMs(),
     );
     if (widget.daily) {
       await _store.saveDailyBoardProgress(progress);
@@ -515,6 +551,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _timedOut = false;
       _stuck = false;
       _turning = false;
+      _savedElapsedMs = 0;
     });
     _resetVoyageTimer();
     _syncVoyageTimer();
@@ -548,33 +585,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       });
       return;
     }
-    _levelIndex += 1;
-    final board = await _restoredBoard();
-    if (!mounted) return;
-    _boardKey.currentState?.resetMotion();
-    setState(() {
-      _board = board.state;
-      _mistakes = board.mistakes;
-      _hintId = null;
-      _exitingIds.clear();
-      _won = false;
-      _lost = false;
-      _busy = false;
-      _finishingWin = false;
-      _lives = lives.lives;
-      _noLives = false;
-      _timedOut = false;
-      _stuck = board.state.stuck;
-      _turning = board.state.stuck && board.state.turnsLeft > 0;
-      _showTideHelp = false;
-    });
-    if (_board.level.hasTides) {
-      final seenTide = await _store.seenTideHelp();
-      if (mounted) setState(() => _showTideHelp = !seenTide);
-    }
-    _resetVoyageTimer();
-    _syncVoyageTimer();
-    unawaited(_logLevelStart());
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => GameScreen(levelIndex: _levelIndex + 1),
+      ),
+    );
   }
 
   @override

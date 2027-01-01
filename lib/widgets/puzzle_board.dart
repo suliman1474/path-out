@@ -39,10 +39,13 @@ class PuzzleBoardState extends State<PuzzleBoard> with TickerProviderStateMixin 
     )..addListener(() {
         if (_pulsing) setState(() {});
       });
-    if (widget.hintId != null || widget.turning) _pulse.repeat(reverse: true);
+    if (_pulsing) _pulse.repeat(reverse: true);
   }
 
-  bool get _pulsing => widget.hintId != null || widget.turning;
+  bool get _pulsing =>
+      widget.hintId != null ||
+      widget.turning ||
+      widget.board.pendingSandbars.isNotEmpty;
 
   @override
   void didUpdateWidget(covariant PuzzleBoard oldWidget) {
@@ -221,40 +224,91 @@ class _BoardPainter extends CustomPainter {
   Offset _cellCenter(Cell cellPos) =>
       Offset((cellPos.x + 0.5) * cell, (cellPos.y + 0.5) * cell);
 
-  RRect _cellTile(Cell cellPos) {
+  RRect _cellTile(Cell cellPos, {double scale = 1}) {
+    final size = cell * 0.84 * scale;
+    final inset = (cell - size) / 2;
     return RRect.fromRectAndRadius(
       Rect.fromLTWH(
-        cellPos.x * cell + cell * 0.08,
-        cellPos.y * cell + cell * 0.08,
-        cell * 0.84,
-        cell * 0.84,
+        cellPos.x * cell + inset,
+        cellPos.y * cell + inset,
+        size,
+        size,
       ),
-      Radius.circular(cell * 0.18),
+      Radius.circular(cell * 0.18 * scale),
     );
   }
 
   void _drawPendingSandbars(Canvas canvas) {
-    final fill = Paint()..color = const Color(0x668C6A3A);
-    final edge = Paint()
-      ..color = AppColors.goldDark
+    final beat = Curves.easeInOut.transform(pulse);
+    final scale = 0.90 + beat * 0.14;
+    final glow = Paint()
+      ..color = AppColors.coral.withValues(alpha: 0.12 + beat * 0.22)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2;
-    final dot = Paint()..color = AppColors.navy.withValues(alpha: 0.55);
+      ..strokeWidth = cell * (0.10 + beat * 0.08)
+      ..strokeCap = StrokeCap.round;
+    final edge = Paint()
+      ..color = AppColors.coral.withValues(alpha: 0.48 + beat * 0.52)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2 + beat * 1.6
+      ..strokeCap = StrokeCap.round;
     for (final cellPos in board.pendingSandbars) {
       if (board.sandbars.contains(cellPos)) continue;
-      canvas.drawRRect(_cellTile(cellPos), fill);
-      canvas.drawRRect(_cellTile(cellPos), edge);
-      canvas.drawCircle(_cellCenter(cellPos), cell * 0.08, dot);
+      final tile = _cellTile(cellPos, scale: scale);
+      canvas.drawRRect(tile, glow);
+      _drawDashedRRect(canvas, tile, edge);
+      _drawLaterMark(
+        canvas,
+        Offset(
+          (cellPos.x + 0.78) * cell,
+          (cellPos.y + 0.24) * cell,
+        ),
+        scale: 0.88 + beat * 0.22,
+      );
+    }
+  }
+
+  void _drawLaterMark(Canvas canvas, Offset center, {double scale = 1}) {
+    final s = cell * 0.09 * scale;
+    final paint = Paint()..color = AppColors.coral;
+    canvas.drawPath(
+      Path()
+        ..moveTo(center.dx - s, center.dy - s * 1.15)
+        ..lineTo(center.dx + s, center.dy - s * 1.15)
+        ..lineTo(center.dx, center.dy)
+        ..close(),
+      paint,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(center.dx - s, center.dy + s * 1.15)
+        ..lineTo(center.dx + s, center.dy + s * 1.15)
+        ..lineTo(center.dx, center.dy)
+        ..close(),
+      paint,
+    );
+  }
+
+  void _drawDashedRRect(Canvas canvas, RRect rrect, Paint paint) {
+    final path = Path()..addRRect(rrect);
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      const dash = 5.5;
+      const gap = 3.6;
+      while (distance < metric.length) {
+        final next = min(distance + dash, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dash + gap;
+      }
     }
   }
 
   void _drawSandbars(Canvas canvas) {
-    final fill = Paint()..color = const Color(0xFF8C6A3A);
+    final fill = Paint()..color = AppColors.coral;
     final edge = Paint()
-      ..color = AppColors.navy
+      ..color = const Color(0xFFB83D30)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
-    final cover = Paint()..color = const Color(0xFF6E522C);
+    final cover = Paint()..color = const Color(0xFFB83D30);
     for (final cellPos in board.sandbars) {
       canvas.drawRRect(_cellTile(cellPos), fill);
       canvas.drawRRect(_cellTile(cellPos), edge);
@@ -359,13 +413,14 @@ class _BoardPainter extends CustomPainter {
     final tip = head + dir * cell * 0.36;
     final left = head + Offset(-dir.dy, dir.dx) * cell * 0.22 - dir * cell * 0.04;
     final right = head + Offset(dir.dy, -dir.dx) * cell * 0.22 - dir * cell * 0.04;
+    final headColor = arrow.tide && !blocked ? AppColors.coral : color;
     canvas.drawPath(
       Path()
         ..moveTo(tip.dx, tip.dy)
         ..lineTo(left.dx, left.dy)
         ..lineTo(right.dx, right.dy)
         ..close(),
-      Paint()..color = color.withValues(alpha: fade),
+      Paint()..color = headColor.withValues(alpha: fade),
     );
 
     if (hinted || (turning && exit == 0)) {
@@ -375,16 +430,6 @@ class _BoardPainter extends CustomPainter {
         Paint()
           ..color = AppColors.gold.withValues(alpha: 0.18 + pulse * 0.10)
           ..style = PaintingStyle.fill,
-      );
-    }
-    if (arrow.tide && exit == 0) {
-      canvas.drawCircle(
-        head,
-        cell * 0.28,
-        Paint()
-          ..color = AppColors.gold
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
       );
     }
   }

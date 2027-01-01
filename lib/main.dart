@@ -71,14 +71,30 @@ class _PathOutAppState extends State<PathOutApp> with WidgetsBindingObserver {
       title: 'Path Out',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: _checkingUpdate
-          ? const Scaffold(
-              backgroundColor: Color(0xFF12384F),
-              body: Center(child: CircularProgressIndicator(color: AppColors.parchment)),
-            )
-          : _updateRequired
-              ? const UpdateRequiredScreen()
-              : const HomeScreen(),
+      home: _updateRequired ? const UpdateRequiredScreen() : const HomeScreen(),
+      builder: (context, child) {
+        if (_checkingUpdate) {
+          return const Scaffold(
+            backgroundColor: Color(0xFF16324F),
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image(
+                    image: AssetImage('assets/icon.png'),
+                    width: 168,
+                    height: 168,
+                    filterQuality: FilterQuality.high,
+                  ),
+                  SizedBox(height: 28),
+                  CircularProgressIndicator(color: AppColors.parchment),
+                ],
+              ),
+            ),
+          );
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

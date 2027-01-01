@@ -14,6 +14,7 @@ class BoardProgress {
     this.turned = const [],
     this.turnsLeft = 1,
     this.adTurnUsed = false,
+    this.elapsedMs = 0,
   });
 
   final List<int> remaining;
@@ -22,6 +23,7 @@ class BoardProgress {
   final List<int> turned;
   final int turnsLeft;
   final bool adTurnUsed;
+  final int elapsedMs;
 
   Map<String, Object> toJson() => {
         'remaining': remaining,
@@ -32,6 +34,7 @@ class BoardProgress {
         'turned': turned,
         'turnsLeft': turnsLeft,
         'adTurnUsed': adTurnUsed,
+        'elapsedMs': elapsedMs,
       };
 
   static BoardProgress? fromJson(Object? raw) {
@@ -77,6 +80,12 @@ class BoardProgress {
         : turnsRaw is num
             ? turnsRaw.toInt()
             : 1;
+    final elapsedRaw = raw['elapsedMs'];
+    final elapsedMs = elapsedRaw is int
+        ? elapsedRaw
+        : elapsedRaw is num
+            ? elapsedRaw.toInt()
+            : 0;
     return BoardProgress(
       remaining: remaining,
       mistakes: mistakes.clamp(0, 99),
@@ -84,6 +93,7 @@ class BoardProgress {
       turned: turned,
       turnsLeft: turnsLeft.clamp(0, 1),
       adTurnUsed: raw['adTurnUsed'] == true,
+      elapsedMs: elapsedMs.clamp(0, 24 * 60 * 60 * 1000),
     );
   }
 }

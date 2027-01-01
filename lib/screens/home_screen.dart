@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../game/economy.dart';
 import '../game/levels.dart';
@@ -26,6 +27,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _unlocked = 0;
   LivesSnapshot _lives = const LivesSnapshot(lives: Economy.maxLives, nextLifeAt: null);
   DailySnapshot _daily = const DailySnapshot(dayKey: '', cleared: false, streak: 0);
+  String _versionLabel = '';
   bool _loading = true;
 
   int get _currentIndex => _unlocked.clamp(0, LevelCatalog.count - 1);
@@ -48,13 +50,27 @@ class _HomeScreenState extends State<HomeScreen> {
     final unlocked = await _store.unlockedLevel();
     final lives = await _store.lives();
     final daily = await _store.daily();
+    final versionLabel = await _readVersionLabel();
     if (!mounted) return;
     setState(() {
       _unlocked = unlocked;
       _lives = lives;
       _daily = daily;
+      _versionLabel = versionLabel;
       _loading = false;
     });
+  }
+
+  Future<String> _readVersionLabel() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final version = info.version.trim();
+      final code = info.buildNumber.trim();
+      if (version.isEmpty || code.isEmpty) return '';
+      return '$version($code)';
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<void> _refreshLives() async {
@@ -270,6 +286,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPressed: _showPrivacy,
                       child: Text('Privacy', style: chartCaption(size: 12, color: AppColors.navy)),
                     ),
+                    if (_versionLabel.isNotEmpty)
+                      Text(
+                        _versionLabel,
+                        style: chartCaption(size: 12, color: AppColors.navy),
+                      ),
                     const Spacer(),
                   ],
                 );

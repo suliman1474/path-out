@@ -22,6 +22,7 @@ void main() {
     expect(reloaded, isNotNull);
     expect(reloaded!.remaining, remaining);
     expect(reloaded.mistakes, 1);
+    expect(reloaded.elapsedMs, 0);
 
     final restored = BoardState(level, remainingIds: reloaded.remaining);
     expect(restored.remaining.length, remaining.length);
@@ -47,6 +48,7 @@ void main() {
         turned: [remaining.first],
         turnsLeft: 1,
         adTurnUsed: true,
+        elapsedMs: 18400,
       ),
     );
 
@@ -56,6 +58,7 @@ void main() {
     expect(reloaded.turned, [remaining.first]);
     expect(reloaded.turnsLeft, 1);
     expect(reloaded.adTurnUsed, isTrue);
+    expect(reloaded.elapsedMs, 18400);
 
     final restored = BoardState(
       level,
